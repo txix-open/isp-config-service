@@ -10,10 +10,8 @@ import (
 	"isp-config-service/entity"
 	"isp-config-service/entity/xtypes"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/txix-open/isp-kit/errors"
 	"github.com/txix-open/isp-kit/log"
-	"github.com/txix-open/isp-kit/metrics"
 	"github.com/txix-open/isp-kit/rc/schema"
 )
 
@@ -40,13 +38,12 @@ type SchemaRepo interface {
 }
 
 type Service struct {
-	repo          Repo
-	configRepo    ConfigRepo
-	eventRepo     EventRepo
-	schemaRepo    SchemaRepo
-	logger        log.Logger
-	secretSkipped *prometheus.CounterVec
-	uiPathsCache  *uiPathsCache
+	repo         Repo
+	configRepo   ConfigRepo
+	eventRepo    EventRepo
+	schemaRepo   SchemaRepo
+	logger       log.Logger
+	uiPathsCache *uiPathsCache
 }
 
 func NewService(
@@ -57,18 +54,11 @@ func NewService(
 	logger log.Logger,
 ) Service {
 	return Service{
-		repo:       repo,
-		configRepo: configRepo,
-		eventRepo:  eventRepo,
-		schemaRepo: schemaRepo,
-		logger:     logger,
-		secretSkipped: metrics.GetOrRegister(metrics.DefaultRegistry,
-			prometheus.NewCounterVec(prometheus.CounterOpts{
-				Subsystem: "config",
-				Name:      "render_secret_skipped_total",
-				Help:      "Secret variables left unrendered in UI-exposed config leaves",
-			}, []string{"module", "variable"}),
-		),
+		repo:         repo,
+		configRepo:   configRepo,
+		eventRepo:    eventRepo,
+		schemaRepo:   schemaRepo,
+		logger:       logger,
 		uiPathsCache: &uiPathsCache{entries: make(map[string]cachedUIPaths)},
 	}
 }
@@ -245,7 +235,6 @@ func (s Service) RenderConfig(ctx context.Context, moduleId string, input []byte
 			log.String("path", ref.Path),
 			log.String("variable", ref.Variable),
 		)
-		s.secretSkipped.WithLabelValues(moduleId, ref.Variable).Inc()
 	}
 
 	return out, nil
