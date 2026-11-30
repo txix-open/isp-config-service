@@ -20,7 +20,7 @@ require (
 	github.com/txix-open/bellows v1.2.0
 	github.com/txix-open/etp/v4 v4.1.3
 	github.com/txix-open/go-cmp v0.0.0-20240401171944-16b203530f60
-	github.com/txix-open/isp-kit v1.31.5-0.20261130104400-417767150a6b
+	github.com/txix-open/isp-kit v1.77.1
 	github.com/xeipuuv/gojsonschema v1.2.0
 	golang.org/x/sync v0.25.0
 	google.golang.org/grpc v1.85.0
