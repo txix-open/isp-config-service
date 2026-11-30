@@ -42,6 +42,7 @@ type VariableService interface {
 
 type ModuleService interface {
 	FilterSecretParams(ctx context.Context, config json.RawMessage, moduleId string) error
+	Audit(ctx context.Context, moduleName string) ([]domain.AuditViolation, error)
 }
 
 type Config struct {
@@ -253,6 +254,12 @@ func (c Config) SyncConfig(ctx context.Context, moduleName string) error {
 	}
 
 	return nil
+}
+
+// Audit reports the secret policy violations of the active configs. An empty
+// moduleName reports every module.
+func (c Config) Audit(ctx context.Context, moduleName string) ([]domain.AuditViolation, error) {
+	return c.moduleService.Audit(ctx, moduleName)
 }
 
 // updateConfig updates an existing config version, records the history and

@@ -117,6 +117,11 @@ func configsDescriptors(c Controllers) []cluster.EndpointDescriptor {
 			Extra:   cluster.RequireAdminPermission("module_view"),
 			Handler: c.ConfigApi.GetConfigsByModuleId,
 		}, {
+			Path:    "config/config/audit",
+			Inner:   true,
+			Extra:   cluster.RequireAdminPermission("module_view"),
+			Handler: c.ConfigApi.Audit,
+		}, {
 			Path:    "config/config/create_update_config",
 			Inner:   true,
 			Extra:   cluster.RequireAdminPermission("module_configuration_edit"),

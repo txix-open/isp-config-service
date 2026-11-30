@@ -10,6 +10,16 @@ type DeleteResponse struct {
 	Deleted int
 }
 
+// AuditViolation names a config field that violates the secret policy in the
+// module's active config: a UI-exposed field referencing a SECRET variable,
+// or a sensitive field holding a plain value or a non-SECRET reference.
+type AuditViolation struct {
+	Module    string
+	Path      string
+	Variables []string
+	Reason    string
+}
+
 type CreateUpdateConfigResponse struct {
 	Config
 

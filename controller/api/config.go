@@ -23,6 +23,7 @@ type ConfigService interface {
 	DeleteConfig(ctx context.Context, id string) error
 	UpdateConfigName(ctx context.Context, req domain.UpdateConfigNameRequest) error
 	SyncConfig(ctx context.Context, moduleName string) error
+	Audit(ctx context.Context, moduleName string) ([]domain.AuditViolation, error)
 }
 
 type Config struct {
@@ -320,4 +321,22 @@ func (c Config) SyncConfig(ctx context.Context, req domain.SyncConfigRequest) er
 	default:
 		return nil
 	}
+}
+
+// Audit
+// @Summary Метод получения отчёта о нарушениях секретной политики
+// @Description Возвращает нарушения секретной политики в активных конфигурациях: ссылки на SECRET в UI-экспонируемых полях и не-SECRET значения в sensitive-полях
+// @Tags Конфигурация
+// @Accept json
+// @Produce json
+// @Param body body domain.AuditRequest true "имя модуля, пустое значение — все модули"
+// @Success 200 {array} domain.AuditViolation
+// @Failure 500 {object} apierrors.Error
+// @Router /config/audit [POST]
+func (c Config) Audit(ctx context.Context, req domain.AuditRequest) ([]domain.AuditViolation, error) {
+	violations, err := c.service.Audit(ctx, req.ModuleName)
+	if err != nil {
+		return nil, apierrors.NewInternalServiceError(err)
+	}
+	return violations, nil
 }

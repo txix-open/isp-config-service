@@ -281,6 +281,8 @@ github.com/txix-open/grmq v1.12.0 h1:lSPYvwLfTL0+b0xDQmuuN6RaKS3NCEJNK9ccWpOWa8Y
 github.com/txix-open/grmq v1.12.0/go.mod h1:6m9CCTQao/HAFalu5rFOZGJ5KLEP6WzzIwj80Ml3KGE=
 github.com/txix-open/isp-kit v1.31.5-0.20261130104400-417767150a6b h1:LSY9AAqLRAJSJp5X7i1INuBUwoqUz/6zo0LCtdOPkNk=
 github.com/txix-open/isp-kit v1.31.5-0.20261130104400-417767150a6b/go.mod h1:hR9iAlh3x9gEg5GfALrrkN/2SbGkgZQCmwO2GZWjC1M=
+github.com/txix-open/isp-kit v1.77.0 h1:gAUyLrnHUSpr06CPNIL+atiSnKFhaM05UtjfSSP8m68=
+github.com/txix-open/isp-kit v1.77.0/go.mod h1:hR9iAlh3x9gEg5GfALrrkN/2SbGkgZQCmwO2GZWjC1M=
 github.com/txix-open/jsonschema v1.3.0 h1:XGuOTg22G7PdqfKypjajM20/i5FyGfFYsJKmheebKi4=
 github.com/txix-open/jsonschema v1.3.0/go.mod h1:l8YDZ1nvJrw6uxWowSVOxCV/ebiMJyapffW87ZEqH00=
 github.com/txix-open/validator/v10 v10.0.0-20261027072444-85f3391fc5c3 h1:1jE11HLmMHDYYAcE+UmQ5VHgz4stzz0+daJbDWS+sEs=
