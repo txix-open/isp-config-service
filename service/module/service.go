@@ -396,7 +396,7 @@ func policyVariableNames(leaves map[string][]rc.Leaf, uiPaths, sensitivePaths []
 	}
 	for _, path := range sensitivePaths {
 		for _, leaf := range leaves[path] {
-			if leaf.Composite {
+			if isCompositeJSONString(leaf.Value) {
 				continue
 			}
 			for _, name := range leaf.Refs {
@@ -441,6 +441,27 @@ func uiExposedViolations(leaves map[string][]rc.Leaf, uiPaths []string, variable
 	return details
 }
 
+func isCompositeJSONString(value string) bool {
+	trimmed := strings.TrimLeft(value, " \t\r\n")
+	if len(trimmed) == 0 {
+		return false
+	}
+	if trimmed[0] != '{' && trimmed[0] != '[' {
+		return false
+	}
+	var node any
+	err := json.Unmarshal([]byte(trimmed), &node)
+	if err != nil {
+		return false
+	}
+	switch node.(type) {
+	case map[string]any, []any:
+		return true
+	default:
+		return false
+	}
+}
+
 // sensitiveViolations reports the sensitive paths whose value is not a single
 // reference to a SECRET variable. Composite JSON strings are report-only and
 // never rejected; any array element with a violating value reports the path.
@@ -448,7 +469,7 @@ func sensitiveViolations(leaves map[string][]rc.Leaf, sensitivePaths []string, v
 	details := make(map[string]string)
 	for _, path := range sensitivePaths {
 		for _, leaf := range leaves[path] {
-			if leaf.Value == "" || leaf.Composite {
+			if leaf.Value == "" || isCompositeJSONString(leaf.Value) {
 				continue
 			}
 			if name, ok := rc.SingleVariableRef(leaf.Value); ok {
