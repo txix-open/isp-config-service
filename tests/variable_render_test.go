@@ -43,7 +43,7 @@ func TestRenderKeepsSecretInUI(t *testing.T) {
 
 	out, skipped, undefined, err := variable.Render(
 		[]byte(`{"a":"_Var(s1)"}`),
-		[]string{"$.a"},
+		[]string{"a"},
 		map[string]entity.Variable{"s1": secretVar("top")},
 	)
 	if err != nil {
@@ -55,7 +55,7 @@ func TestRenderKeepsSecretInUI(t *testing.T) {
 	if strings.Contains(string(out), "top") {
 		t.Fatalf("the secret value leaked into the output: %s", out)
 	}
-	if len(skipped) != 1 || skipped[0].Path != "$.a" || skipped[0].Variable != "s1" {
+	if len(skipped) != 1 || skipped[0].Path != "a" || skipped[0].Variable != "s1" {
 		t.Fatalf("skipped = %v, want [{$.a s1}]", skipped)
 	}
 	if len(undefined) != 0 {
@@ -68,7 +68,7 @@ func TestRenderSameVarUINonUI(t *testing.T) {
 
 	out, skipped, _, err := variable.Render(
 		[]byte(`{"ui":"_Var(s1)","plain":"_Var(s1)"}`),
-		[]string{"$.ui"},
+		[]string{"ui"},
 		map[string]entity.Variable{"s1": secretVar("top")},
 	)
 	if err != nil {
@@ -77,7 +77,7 @@ func TestRenderSameVarUINonUI(t *testing.T) {
 	if string(out) != `{"plain":"top","ui":"_Var(s1)"}` {
 		t.Fatalf("out = %s, want the non-UI leaf substituted and the UI leaf left as a literal", out)
 	}
-	if len(skipped) != 1 || skipped[0].Path != "$.ui" {
+	if len(skipped) != 1 || skipped[0].Path != "ui" {
 		t.Fatalf("skipped = %v, want [{$.ui s1}]", skipped)
 	}
 }
@@ -87,7 +87,7 @@ func TestRenderMixedUILeaf(t *testing.T) {
 
 	out, skipped, _, err := variable.Render(
 		[]byte(`{"a":"p/_Var(t1)/_Var(s1)"}`),
-		[]string{"$.a"},
+		[]string{"a"},
 		map[string]entity.Variable{"t1": textVar("t1", "tv"), "s1": secretVar("top")},
 	)
 	if err != nil {
@@ -125,7 +125,7 @@ func TestRenderArrayPath(t *testing.T) {
 
 	out, skipped, _, err := variable.Render(
 		[]byte(`{"oauth":{"clients":[{"e":"_Var(s1)"},{"e":"x"}]}}`),
-		[]string{"$.oauth.clients[].e"},
+		[]string{"oauth.clients.0.e"},
 		map[string]entity.Variable{"s1": secretVar("top")},
 	)
 	if err != nil {
@@ -134,7 +134,7 @@ func TestRenderArrayPath(t *testing.T) {
 	if string(out) != `{"oauth":{"clients":[{"e":"_Var(s1)"},{"e":"x"}]}}` {
 		t.Fatalf("out = %s, want the literal in the UI array leaf", out)
 	}
-	if len(skipped) != 1 || skipped[0].Path != "$.oauth.clients[].e" || skipped[0].Variable != "s1" {
+	if len(skipped) != 1 || skipped[0].Path != "oauth.clients.0.e" || skipped[0].Variable != "s1" {
 		t.Fatalf("skipped = %v, want [{$.oauth.clients[].e s1}]", skipped)
 	}
 }
@@ -168,7 +168,7 @@ func TestRenderUndefinedInUI(t *testing.T) {
 	// reported undefined instead of silently kept as a literal.
 	_, skipped, undefined, err := variable.Render(
 		[]byte(`{"a":"_Var(ghost)"}`),
-		[]string{"$.a"},
+		[]string{"a"},
 		map[string]entity.Variable{},
 	)
 	if err != nil {
@@ -203,7 +203,7 @@ func TestRenderToIntSecretInUI(t *testing.T) {
 
 	out, skipped, _, err := variable.Render(
 		[]byte(`{"n":"_ToInt(_Var(s1))"}`),
-		[]string{"$.n"},
+		[]string{"n"},
 		map[string]entity.Variable{"s1": secretVar("42")},
 	)
 	if err != nil {
@@ -238,7 +238,7 @@ func TestRenderSkippedDeduped(t *testing.T) {
 
 	_, skipped, _, err := variable.Render(
 		[]byte(`{"a":"_Var(s1)_Var(s1)"}`),
-		[]string{"$.a"},
+		[]string{"a"},
 		map[string]entity.Variable{"s1": secretVar("top")},
 	)
 	if err != nil {
@@ -254,7 +254,7 @@ func TestRenderNonStringUILeaf(t *testing.T) {
 
 	out, skipped, _, err := variable.Render(
 		[]byte(`{"n":5}`),
-		[]string{"$.n"},
+		[]string{"n"},
 		map[string]entity.Variable{},
 	)
 	if err != nil {
@@ -300,11 +300,12 @@ func TestRenderEscapes(t *testing.T) {
 	}
 }
 
-func TestRenderCompositeInUISubstituted(t *testing.T) {
+func TestRenderCompositeInUIKeepsSecret(t *testing.T) {
 	t.Parallel()
 
-	// a composite JSON string on a UI path is report-only: references are
-	// substituted, the secret policy does not apply
+	// A composite JSON string on a UI path follows the same rule as a plain
+	// UI string: the SECRET reference stays a literal, so the secret value
+	// never reaches the interface.
 	composite, err := json.Marshal(map[string]any{"a": "_Var(s1)"})
 	if err != nil {
 		t.Fatalf("marshal composite: %v", err)
@@ -319,11 +320,14 @@ func TestRenderCompositeInUISubstituted(t *testing.T) {
 
 	out, skipped, undefined, err := variable.Render(
 		doc,
-		[]string{"$.secrets", "$.plain"},
+		[]string{"secrets", "plain"},
 		map[string]entity.Variable{"s1": secretVar("top")},
 	)
 	if err != nil {
 		t.Fatalf("Render: %v", err)
+	}
+	if strings.Contains(string(out), "top") {
+		t.Fatalf("the secret value leaked into the output: %s", out)
 	}
 
 	var m map[string]any
@@ -331,22 +335,64 @@ func TestRenderCompositeInUISubstituted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unmarshal output: %v", err)
 	}
-	got, ok := m["secrets"].(string)
-	if !ok {
-		t.Fatalf("$.secrets is not a string: %v", m["secrets"])
+	if got := m["secrets"]; got != string(composite) {
+		t.Fatalf("secrets = %v, want the composite with the literal reference: %s", got, composite)
 	}
-	if !strings.Contains(got, "top") {
-		t.Fatalf("$.secrets = %s, want the secret value substituted", got)
-	}
-	// the simple leaf on a UI path still follows the policy
 	if got := m["plain"]; got != "_Var(s1)" {
-		t.Fatalf("$.plain = %v, want the literal placeholder", got)
+		t.Fatalf("plain = %v, want the literal placeholder", got)
 	}
-	if len(skipped) != 1 || skipped[0].Path != "$.plain" || skipped[0].Variable != "s1" {
-		t.Fatalf("skipped = %v, want [{$.plain s1}]", skipped)
+	// both UI leaves carry the skipped secret reference; the map iteration
+	// order under a path is not guaranteed
+	if len(skipped) != 2 {
+		t.Fatalf("skipped = %v, want 2 entries", skipped)
+	}
+	seen := make(map[string]struct{}, len(skipped))
+	for _, ref := range skipped {
+		seen[ref.Path+"\x00"+ref.Variable] = struct{}{}
+	}
+	if _, ok := seen["secrets\x00s1"]; !ok {
+		t.Fatalf("skipped = %v, want a secrets entry", skipped)
+	}
+	if _, ok := seen["plain\x00s1"]; !ok {
+		t.Fatalf("skipped = %v, want a plain entry", skipped)
 	}
 	if len(undefined) != 0 {
 		t.Fatalf("undefined = %v, want empty", undefined)
+	}
+}
+
+func TestRenderCompositeOutsideUISubstituted(t *testing.T) {
+	t.Parallel()
+
+	// A composite JSON string outside the UI paths: every reference is
+	// substituted, SECRET included.
+	composite, err := json.Marshal(map[string]any{"a": "_Var(s1)"})
+	if err != nil {
+		t.Fatalf("marshal composite: %v", err)
+	}
+	doc, err := json.Marshal(map[string]any{"secrets": string(composite)})
+	if err != nil {
+		t.Fatalf("marshal document: %v", err)
+	}
+
+	out, skipped, undefined, err := variable.Render(
+		doc,
+		nil,
+		map[string]entity.Variable{"s1": secretVar("top")},
+	)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	var m map[string]any
+	err = json.Unmarshal(out, &m)
+	if err != nil {
+		t.Fatalf("unmarshal output: %v", err)
+	}
+	if got := m["secrets"]; got != `{"a":"top"}` {
+		t.Fatalf("secrets = %v, want the secret value substituted", got)
+	}
+	if len(skipped) != 0 || len(undefined) != 0 {
+		t.Fatalf("skipped = %v, undefined = %v, want both empty", skipped, undefined)
 	}
 }
 
@@ -364,7 +410,7 @@ func TestRenderCompositeUndefinedCollected(t *testing.T) {
 
 	out, skipped, undefined, err := variable.Render(
 		doc,
-		[]string{"$.secrets"},
+		[]string{"secrets"},
 		map[string]entity.Variable{},
 	)
 	if err != nil {
@@ -376,7 +422,7 @@ func TestRenderCompositeUndefinedCollected(t *testing.T) {
 		t.Fatalf("unmarshal output: %v", err)
 	}
 	if got, want := m["secrets"], string(composite); got != want {
-		t.Fatalf("$.secrets = %v, want %s (the unknown reference stays a literal)", got, want)
+		t.Fatalf("secrets = %v, want %s (the unknown reference stays a literal)", got, want)
 	}
 	if len(skipped) != 0 {
 		t.Fatalf("skipped = %v, want empty", skipped)

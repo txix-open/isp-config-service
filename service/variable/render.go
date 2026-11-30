@@ -3,6 +3,7 @@ package variable
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 
 	"isp-config-service/entity"
 
@@ -35,7 +36,7 @@ func Render(input []byte, uiPaths []string, vars map[string]entity.Variable) ([]
 	skippedSeen := make(map[string]struct{})
 	undefined := make([]string, 0)
 
-	substitute := func(path, value string, policyActive bool) string {
+	substitute := func(path, value string) string {
 		return variableRefPattern.ReplaceAllStringFunc(value, func(match string) string {
 			name := variableRefPattern.FindStringSubmatch(match)[1]
 			variable, ok := vars[name]
@@ -43,17 +44,16 @@ func Render(input []byte, uiPaths []string, vars map[string]entity.Variable) ([]
 				undefined = append(undefined, name)
 				return match
 			}
-			if policyActive && variable.Type == entity.SecretType {
-				if _, isUI := uiSet[path]; isUI {
-					key := path + "\x00" + name
-					if _, dup := skippedSeen[key]; !dup {
-						skippedSeen[key] = struct{}{}
-						skipped = append(skipped, skippedRef{Path: path, Variable: name})
-					}
-					return match
-				}
+			_, isUI := uiSet[path]
+			if variable.Type != entity.SecretType || !isUI {
+				return variable.Value
 			}
-			return variable.Value
+			key := path + "\x00" + name
+			if _, dup := skippedSeen[key]; !dup {
+				skippedSeen[key] = struct{}{}
+				skipped = append(skipped, skippedRef{Path: path, Variable: name})
+			}
+			return match
 		})
 	}
 
@@ -68,24 +68,16 @@ func Render(input []byte, uiPaths []string, vars map[string]entity.Variable) ([]
 		switch v := node.(type) {
 		case map[string]any:
 			for key, child := range v {
-				childPath := key
-				if path != "" {
-					childPath = path + "." + key
-				}
-				v[key] = renderLeaves(child, childPath)
+				v[key] = renderLeaves(child, strings.TrimPrefix(path+"."+key, "."))
 			}
 			return v
 		case []any:
 			for i, item := range v {
-				elementPath := "0"
-				if path != "" {
-					elementPath = path + ".0"
-				}
-				v[i] = renderLeaves(item, elementPath)
+				v[i] = renderLeaves(item, strings.TrimPrefix(path+".0", "."))
 			}
 			return v
 		case string:
-			return substitute(path, v, true)
+			return substitute(path, v)
 		}
 		return node
 	}

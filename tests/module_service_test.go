@@ -72,6 +72,7 @@ type policyTestCase struct {
 	wantDetails map[string]string
 }
 
+//nolint:funlen
 func policyTestCases() []policyTestCase {
 	return []policyTestCase{
 		{
