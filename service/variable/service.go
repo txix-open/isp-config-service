@@ -8,10 +8,10 @@ import (
 	"isp-config-service/domain"
 	"isp-config-service/entity"
 	"isp-config-service/entity/xtypes"
+	"isp-config-service/service/module"
 
 	"github.com/txix-open/isp-kit/errors"
 	"github.com/txix-open/isp-kit/log"
-	"github.com/txix-open/isp-kit/rc/schema"
 )
 
 type Repo interface {
@@ -293,7 +293,7 @@ func (s Service) uiPaths(ctx context.Context, moduleId string) ([]string, error)
 		return nil, nil
 	}
 
-	paths, err := schema.UIExposedPaths(schemaRow.Data)
+	paths, err := module.UIExposedPaths(schemaRow.Data)
 	if err != nil {
 		return nil, errors.WithMessage(err, "read ui-exposed paths")
 	}
