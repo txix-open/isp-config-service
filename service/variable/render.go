@@ -1,12 +1,14 @@
 package variable
 
 import (
+	"encoding/json"
 	"regexp"
 
 	"isp-config-service/entity"
 
 	"github.com/txix-open/isp-kit/errors"
 	"github.com/txix-open/isp-kit/rc"
+	"github.com/txix-open/isp-kit/rc/schema"
 )
 
 var (
@@ -60,14 +62,39 @@ func Render(input []byte, uiPaths []string, vars map[string]entity.Variable) ([]
 		})
 	}
 
-	out, err := rc.TransformStringLeaves(input, func(path, value string) string {
-		if rc.IsCompositeJSONString(value) {
-			return substitute(path, value, false)
-		}
-		return substitute(path, value, true)
-	})
+	var root any
+	err := json.Unmarshal(input, &root)
 	if err != nil {
-		return nil, nil, nil, errors.WithMessage(err, "transform config leaves")
+		return nil, nil, nil, errors.WithMessage(err, "unmarshal config value")
+	}
+
+	var renderLeaves func(node any, path []string) any
+	renderLeaves = func(node any, path []string) any {
+		switch v := node.(type) {
+		case map[string]any:
+			for key, child := range v {
+				v[key] = renderLeaves(child, append(path, key))
+			}
+			return v
+		case []any:
+			for i, item := range v {
+				v[i] = renderLeaves(item, schema.ArraySegments(path))
+			}
+			return v
+		case string:
+			canonical := schema.CanonicalPath(path)
+			if rc.IsCompositeJSONString(v) {
+				return substitute(canonical, v, false)
+			}
+			return substitute(canonical, v, true)
+		}
+		return node
+	}
+	root = renderLeaves(root, nil)
+
+	out, err := json.Marshal(root)
+	if err != nil {
+		return nil, nil, nil, errors.WithMessage(err, "marshal config value")
 	}
 
 	return stringToIntPattern.ReplaceAll(out, []byte("$1")), skipped, undefined, nil
