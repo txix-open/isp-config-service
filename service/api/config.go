@@ -259,7 +259,11 @@ func (c Config) SyncConfig(ctx context.Context, moduleName string) error {
 // Audit reports the secret policy violations of the active configs. An empty
 // moduleName reports every module.
 func (c Config) Audit(ctx context.Context, moduleName string) ([]domain.AuditViolation, error) {
-	return c.moduleService.Audit(ctx, moduleName)
+	violations, err := c.moduleService.Audit(ctx, moduleName)
+	if err != nil {
+		return nil, errors.WithMessage(err, "audit module configs")
+	}
+	return violations, nil
 }
 
 // updateConfig updates an existing config version, records the history and

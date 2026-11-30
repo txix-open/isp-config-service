@@ -90,8 +90,7 @@ func leafVariableNames(leaves map[string][]configLeaf) map[string]struct{} {
 // not a single reference to a SECRET variable. Unlike the write policy, the
 // audit reports composite JSON strings: refs inside a composite on a UI path
 // were rendered into module browsers, and a composite value in a sensitive
-// field is reported as a plain value. Any array element with a violating
-// value reports the path.
+// field is reported as a plain value.
 func auditModule(
 	moduleName string,
 	schemaData []byte,
@@ -111,6 +110,20 @@ func auditModule(
 		}
 	}
 
+	violations := auditUiExposed(moduleName, uiPaths, leaves, variableTypes)
+	violations = append(violations, auditSensitive(moduleName, sensitivePaths, leaves, variableTypes)...)
+
+	return violations, nil
+}
+
+// auditUiExposed reports the ui-exposed paths whose leaves reference SECRET
+// variables, de-duplicated per path.
+func auditUiExposed(
+	moduleName string,
+	uiPaths []string,
+	leaves map[string][]configLeaf,
+	variableTypes map[string]entity.VariableType,
+) []domain.AuditViolation {
 	violations := make([]domain.AuditViolation, 0)
 	for _, path := range uiPaths {
 		seen := make(map[string]struct{})
@@ -138,7 +151,19 @@ func auditModule(
 			Reason:    "secret variable in ui-exposed field",
 		})
 	}
+	return violations
+}
 
+// auditSensitive reports the first violating element of each sensitive path:
+// a single reference to a non-SECRET variable or a plain value, including
+// composite JSON strings.
+func auditSensitive(
+	moduleName string,
+	sensitivePaths []string,
+	leaves map[string][]configLeaf,
+	variableTypes map[string]entity.VariableType,
+) []domain.AuditViolation {
+	violations := make([]domain.AuditViolation, 0)
 	for _, path := range sensitivePaths {
 		for _, leaf := range leaves[path] {
 			if leaf.Value == "" {
@@ -156,7 +181,6 @@ func auditModule(
 				})
 				break
 			}
-			// A plain value, including composite JSON strings, is reported.
 			violations = append(violations, domain.AuditViolation{
 				Module:    moduleName,
 				Path:      path,
@@ -166,5 +190,5 @@ func auditModule(
 			break
 		}
 	}
-	return violations, nil
+	return violations
 }

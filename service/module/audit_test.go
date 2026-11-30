@@ -169,10 +169,11 @@ func TestAuditModuleSensitiveNonSecretRef(t *testing.T) {
 }
 
 func TestAuditModuleSensitiveCompliant(t *testing.T) {
+	t.Parallel()
 	for name, config := range map[string]string{
-		"secret reference": `{"token":"_Var(s1)"}`,
-		"empty value":      `{"token":""}`,
-		"absent field":     `{}`,
+		"s1 reference": `{"token":"_Var(s1)"}`,
+		"empty value":  `{"token":""}`,
+		"absent field": `{}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -231,9 +232,9 @@ func (r auditFakeConfigRepo) GetActive(ctx context.Context, moduleId string) (*e
 }
 
 // auditFakeSchemaRepo implements the ConfigSchemaRepo contract with static
-// data.
+// data; absent modules yield a nil schema, as the real repository does.
 type auditFakeSchemaRepo struct {
-	schemas map[string]entity.ConfigSchema
+	schemas map[string]*entity.ConfigSchema
 }
 
 func (r auditFakeSchemaRepo) Upsert(ctx context.Context, schema entity.ConfigSchema) error {
@@ -241,11 +242,7 @@ func (r auditFakeSchemaRepo) Upsert(ctx context.Context, schema entity.ConfigSch
 }
 
 func (r auditFakeSchemaRepo) GetByModuleId(ctx context.Context, moduleId string) (*entity.ConfigSchema, error) {
-	stored, ok := r.schemas[moduleId]
-	if !ok {
-		return nil, nil
-	}
-	return &stored, nil
+	return r.schemas[moduleId], nil
 }
 
 // auditFakeVariableRepo implements the VariableRepo contract with static
@@ -278,7 +275,7 @@ func TestAuditSkipsModuleWithoutActiveConfig(t *testing.T) {
 	service := newAuditTestService(
 		auditFakeModuleRepo{modules: []entity.Module{{Id: "id-1", Name: "m1"}}},
 		auditFakeConfigRepo{active: map[string]*entity.Config{}},
-		auditFakeSchemaRepo{schemas: map[string]entity.ConfigSchema{
+		auditFakeSchemaRepo{schemas: map[string]*entity.ConfigSchema{
 			"id-1": {Id: "schema-1", ModuleId: "id-1", Data: auditSensitiveSchema(t)},
 		}},
 		auditFakeVariableRepo{variables: []entity.Variable{{Name: "s1", Type: entity.SecretType}}},
@@ -307,7 +304,7 @@ func TestAuditModuleNameFilter(t *testing.T) {
 			"id-1": {Id: "c1", ModuleId: "id-1", Data: []byte(`{"secrets":"_Var(s1)"}`)},
 			"id-2": {Id: "c2", ModuleId: "id-2", Data: []byte(`{"secrets":"_Var(s1)"}`)},
 		}},
-		auditFakeSchemaRepo{schemas: map[string]entity.ConfigSchema{
+		auditFakeSchemaRepo{schemas: map[string]*entity.ConfigSchema{
 			"id-1": {Id: "schema-1", ModuleId: "id-1", Data: uiSchema},
 			"id-2": {Id: "schema-2", ModuleId: "id-2", Data: uiSchema},
 		}},
