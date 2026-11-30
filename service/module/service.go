@@ -296,19 +296,14 @@ func (s Service) FilterSecretParams(ctx context.Context, config json.RawMessage,
 		return errors.WithMessage(err, "read config placeholders")
 	}
 
-	refsByPath, names, sensitiveSet := policyRefs(placeholders, uiPaths, sensitivePaths)
-	variableTypes, err := s.referencedVariableTypes(ctx, names)
+	variableTypes, err := s.referencedVariableTypes(ctx, policyVariableNames(placeholders, uiPaths, sensitivePaths))
 	if err != nil {
 		return err
 	}
 
-	errorDetails := uiExposedViolations(refsByPath, variableTypes)
+	errorDetails := uiExposedViolations(placeholders, uiPaths, variableTypes)
 	if len(sensitivePaths) > 0 {
-		sensitiveDetails, err := sensitiveViolations(config, sensitiveSet, sensitivePaths, variableTypes)
-		if err != nil {
-			return err
-		}
-		maps.Copy(errorDetails, sensitiveDetails)
+		maps.Copy(errorDetails, sensitiveViolations(placeholders, sensitivePaths, variableTypes))
 	}
 
 	if len(errorDetails) == 0 {
@@ -386,35 +381,49 @@ func policyPaths(schemaData []byte) ([]string, []string, error) {
 	return uiPaths, sensitivePaths, nil
 }
 
-// policyRefs collects the ui-exposed references (kept per path for the
-// report), the set of all referenced variable names and the sensitive paths.
-func policyRefs(placeholders map[string][]string, uiPaths, sensitivePaths []string) (map[string][]string, map[string]struct{}, map[string]struct{}) {
-	refsByPath := make(map[string][]string)
+// policyVariableNames collects the variable names referenced on the policy
+// paths. Composite leaves are report-only for the sensitive check only:
+// their refs are counted on ui-exposed paths (the whole value is declared
+// exposed to the interface) but skipped on sensitive paths.
+func policyVariableNames(leaves map[string][]rc.Leaf, uiPaths, sensitivePaths []string) map[string]struct{} {
 	names := make(map[string]struct{})
-	sensitiveSet := make(map[string]struct{}, len(sensitivePaths))
 	for _, path := range uiPaths {
-		for _, name := range placeholders[path] {
-			names[name] = struct{}{}
-			refsByPath[path] = append(refsByPath[path], name)
+		for _, leaf := range leaves[path] {
+			for _, name := range leaf.Refs {
+				names[name] = struct{}{}
+			}
 		}
 	}
 	for _, path := range sensitivePaths {
-		sensitiveSet[path] = struct{}{}
-		for _, name := range placeholders[path] {
-			names[name] = struct{}{}
+		for _, leaf := range leaves[path] {
+			if leaf.Composite {
+				continue
+			}
+			for _, name := range leaf.Refs {
+				names[name] = struct{}{}
+			}
 		}
 	}
-	return refsByPath, names, sensitiveSet
+	return names
 }
 
 // uiExposedViolations reports the ui-exposed paths that reference SECRET
-// variables.
-func uiExposedViolations(refsByPath map[string][]string, variableTypes map[string]entity.VariableType) map[string]string {
+// variables, including references hidden inside composite JSON strings (the
+// whole value of a ui-exposed field is declared exposed to the interface).
+func uiExposedViolations(leaves map[string][]rc.Leaf, uiPaths []string, variableTypes map[string]entity.VariableType) map[string]string {
 	details := make(map[string]string)
-	for path, refs := range refsByPath {
-		secrets := make([]string, 0, len(refs))
-		for _, name := range refs {
-			if variableTypes[name] == entity.SecretType {
+	for _, path := range uiPaths {
+		seen := make(map[string]struct{})
+		secrets := make([]string, 0)
+		for _, leaf := range leaves[path] {
+			for _, name := range leaf.Refs {
+				if variableTypes[name] != entity.SecretType {
+					continue
+				}
+				if _, dup := seen[name]; dup {
+					continue
+				}
+				seen[name] = struct{}{}
 				secrets = append(secrets, name)
 			}
 		}
@@ -427,82 +436,31 @@ func uiExposedViolations(refsByPath map[string][]string, variableTypes map[strin
 			reference = "variables"
 		}
 		message := fmt.Sprintf("UI-exposed field must not reference %s of type SECRET: %s", reference, strings.Join(secrets, ", "))
-		details[policyFieldPath(path)] = message
+		details[path] = message
 	}
 	return details
 }
 
 // sensitiveViolations reports the sensitive paths whose value is not a single
 // reference to a SECRET variable. Composite JSON strings are report-only and
-// never rejected.
-func sensitiveViolations(
-	config json.RawMessage,
-	sensitiveSet map[string]struct{},
-	sensitivePaths []string,
-	variableTypes map[string]entity.VariableType,
-) (map[string]string, error) {
+// never rejected; any array element with a violating value reports the path.
+func sensitiveViolations(leaves map[string][]rc.Leaf, sensitivePaths []string, variableTypes map[string]entity.VariableType) map[string]string {
 	details := make(map[string]string)
-
-	values, err := leafValuesAt(config, sensitiveSet)
-	if err != nil {
-		return nil, err
-	}
-
 	for _, path := range sensitivePaths {
-		value, exists := values[path]
-		if !exists || value == "" {
-			continue
-		}
-		if rc.IsCompositeJSONString(value) {
-			continue
-		}
-		if name, ok := rc.SingleVariableRef(value); ok {
-			if t, known := variableTypes[name]; known && t != entity.SecretType {
-				message := fmt.Sprintf("sensitive field must reference only variables of type SECRET: variable %s has type %s", name, t)
-				details[policyFieldPath(path)] = message
+		for _, leaf := range leaves[path] {
+			if leaf.Value == "" || leaf.Composite {
+				continue
 			}
-			continue
-		}
-		details[policyFieldPath(path)] = "plain value in sensitive field"
-	}
-
-	return details, nil
-}
-
-// leafValuesAt collects the raw values of the config's string leaves located
-// at the given canonical paths.
-func leafValuesAt(data []byte, paths map[string]struct{}) (map[string]string, error) {
-	var root any
-	err := json.Unmarshal(data, &root)
-	if err != nil {
-		return nil, errors.WithMessage(err, "read config leaf values")
-	}
-
-	values := make(map[string]string, len(paths))
-	var collect func(node any, path []string)
-	collect = func(node any, path []string) {
-		switch v := node.(type) {
-		case map[string]any:
-			for key, child := range v {
-				collect(child, append(path, key))
+			if name, ok := rc.SingleVariableRef(leaf.Value); ok {
+				if t, known := variableTypes[name]; known && t != entity.SecretType {
+					details[path] = fmt.Sprintf("sensitive field must reference only variables of type SECRET: variable %s has type %s", name, t)
+					break
+				}
+				continue
 			}
-		case []any:
-			for _, item := range v {
-				collect(item, schema.ArraySegments(path))
-			}
-		case string:
-			canonical := schema.CanonicalPath(path)
-			if _, want := paths[canonical]; want {
-				values[canonical] = v
-			}
+			details[path] = "plain value in sensitive field"
+			break
 		}
 	}
-	collect(root, nil)
-
-	return values, nil
-}
-
-func policyFieldPath(canonical string) string {
-	path := strings.TrimPrefix(canonical, "$.")
-	return strings.ReplaceAll(path, "[]", ".0")
+	return details
 }

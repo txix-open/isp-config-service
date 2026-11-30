@@ -7,8 +7,6 @@ import (
 	"isp-config-service/entity"
 
 	"github.com/txix-open/isp-kit/errors"
-	"github.com/txix-open/isp-kit/rc"
-	"github.com/txix-open/isp-kit/rc/schema"
 )
 
 var (
@@ -25,11 +23,8 @@ type skippedRef struct {
 // Render substitutes _Var(name) references in the config's string leaves.
 // On UI-exposed paths (uiPaths) references to SECRET variables are left as
 // literals and reported in skipped; every other reference is substituted.
-// Composite JSON string leaves are report-only (see rc.VariableRefReport):
-// the secret policy does not apply to them, so every known reference is
-// substituted. References to unknown variables are collected in undefined.
-// The document is re-assembled into JSON and _ToInt is applied to the
-// assembled bytes, as before; object key order is not preserved.
+// Composite JSON string leaves are treated like any other string: the same
+// UI-path rule applies to the references they contain.
 func Render(input []byte, uiPaths []string, vars map[string]entity.Variable) ([]byte, []skippedRef, []string, error) {
 	uiSet := make(map[string]struct{}, len(uiPaths))
 	for _, path := range uiPaths {
@@ -68,29 +63,33 @@ func Render(input []byte, uiPaths []string, vars map[string]entity.Variable) ([]
 		return nil, nil, nil, errors.WithMessage(err, "unmarshal config value")
 	}
 
-	var renderLeaves func(node any, path []string) any
-	renderLeaves = func(node any, path []string) any {
+	var renderLeaves func(node any, path string) any
+	renderLeaves = func(node any, path string) any {
 		switch v := node.(type) {
 		case map[string]any:
 			for key, child := range v {
-				v[key] = renderLeaves(child, append(path, key))
+				childPath := key
+				if path != "" {
+					childPath = path + "." + key
+				}
+				v[key] = renderLeaves(child, childPath)
 			}
 			return v
 		case []any:
 			for i, item := range v {
-				v[i] = renderLeaves(item, schema.ArraySegments(path))
+				elementPath := "0"
+				if path != "" {
+					elementPath = path + ".0"
+				}
+				v[i] = renderLeaves(item, elementPath)
 			}
 			return v
 		case string:
-			canonical := schema.CanonicalPath(path)
-			if rc.IsCompositeJSONString(v) {
-				return substitute(canonical, v, false)
-			}
-			return substitute(canonical, v, true)
+			return substitute(path, v, true)
 		}
 		return node
 	}
-	root = renderLeaves(root, nil)
+	root = renderLeaves(root, "")
 
 	out, err := json.Marshal(root)
 	if err != nil {

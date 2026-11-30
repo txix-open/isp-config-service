@@ -91,6 +91,14 @@ func policyTestCases() []policyTestCase {
 			},
 		},
 		{
+			name:    "ui-exposed composite secret reference is rejected",
+			config:  `{"secrets": "{\"a\": \"_Var(sec_var)\"}"}`,
+			wantErr: true,
+			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
+				"secrets": "UI-exposed field must not reference a variable of type SECRET: sec_var",
+			},
+		},
+		{
 			name:    "sensitive literal without any references",
 			config:  `{"token": "plain-pass"}`,
 			wantErr: true,
