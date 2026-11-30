@@ -73,7 +73,7 @@ func TestSecretPolicy(t *testing.T) {
 		Do(t.Context())
 	require.NoError(err)
 
-	// Module A: the default config references only the TEXT variable, so the
+	// Module A: the default config references only the TEXT variable; the
 	// initial config is persisted on the first connection.
 	eventHandler := newClusterEventHandler()
 	clientA := newClusterClientWith(
@@ -113,7 +113,7 @@ func TestSecretPolicy(t *testing.T) {
 			}).
 			Do(t.Context()),
 		domain.ErrorCodeInvalidConfig)
-	require.Equal("UI-экспортируемое поле не должно ссылаться на переменную с типом SECRET: polSecret", be.Details["secrets"])
+	require.Equal("UI-exposed field must not reference a variable of type SECRET: polSecret", be.Details["secrets"])
 
 	err = apiCli.Invoke("config/config/get_active_config_by_module_name").
 		JsonRequestBody(domain.GetByModuleNameRequest{ModuleName: "SecretPolicyA"}).
@@ -137,7 +137,7 @@ func TestSecretPolicy(t *testing.T) {
 			}).
 			Do(t.Context()),
 		domain.ErrorCodeInvalidConfig)
-	require.Equal("UI-экспортируемое поле не должно ссылаться на переменную с типом SECRET: polSecret", be.Details["secrets"])
+	require.Equal("UI-exposed field must not reference a variable of type SECRET: polSecret", be.Details["secrets"])
 
 	// 3) Insert path (empty Id): the new config is not created.
 	be = requireBusinessError(require,
@@ -149,7 +149,7 @@ func TestSecretPolicy(t *testing.T) {
 			}).
 			Do(t.Context()),
 		domain.ErrorCodeInvalidConfig)
-	require.Equal("UI-экспортируемое поле не должно ссылаться на переменную с типом SECRET: polSecret", be.Details["secrets"])
+	require.Equal("UI-exposed field must not reference a variable of type SECRET: polSecret", be.Details["secrets"])
 
 	// 4) Nested array path: the detail key matches the gojsonschema field
 	// format used by schema validation errors.
@@ -164,7 +164,7 @@ func TestSecretPolicy(t *testing.T) {
 			}).
 			Do(t.Context()),
 		domain.ErrorCodeInvalidConfig)
-	require.Equal("UI-экспортируемое поле не должно ссылаться на переменную с типом SECRET: polSecret", be.Details["oauth.clients.0.loginEndpoint"])
+	require.Equal("UI-exposed field must not reference a variable of type SECRET: polSecret", be.Details["oauth.clients.0.loginEndpoint"])
 
 	// 5) A SECRET variable outside a UI-exposed field is allowed.
 	err = apiCli.Invoke("config/config/create_update_config").
@@ -223,15 +223,17 @@ func TestSecretPolicy(t *testing.T) {
 			JsonRequestBody(domain.SyncConfigRequest{ModuleName: "SecretPolicyA"}).
 			Do(t.Context()),
 		domain.ErrorCodeInvalidConfig)
-	require.Equal("UI-экспортируемое поле не должно ссылаться на переменную с типом SECRET: polText", be.Details["secrets"])
-	require.Equal("UI-экспортируемое поле не должно ссылаться на переменную с типом SECRET: polText", be.Details["oauth.clients.0.loginEndpoint"])
+	require.Equal("UI-exposed field must not reference a variable of type SECRET: polText", be.Details["secrets"])
+	require.Equal("UI-exposed field must not reference a variable of type SECRET: polText", be.Details["oauth.clients.0.loginEndpoint"])
 
 	time.Sleep(3 * time.Second)
 	// No extra push: the rejected sync did not emit a change event.
 	require.Len(eventHandler.ReceivedConfigs(), pushedBefore+1)
 
 	// 8) First connection of module B: the default config references a SECRET
-	// variable in a UI-exposed field, so the initial config is not persisted.
+	// variable in a UI-exposed field. The initial config is persisted anyway —
+	// it is the pipeline bootstrap, and the write policy applies to edits only;
+	// the render guard keeps the reference unrendered in the UI-exposed leaf.
 	clientB := newClusterClientWith(
 		t,
 		"SecretPolicyB",
@@ -244,15 +246,17 @@ func TestSecretPolicy(t *testing.T) {
 	go func() {
 		handler := cluster.NewEventHandler()
 		err := clientB.Run(t.Context(), handler)
-		_ = err // the connection is rejected by the write policy
+		_ = err
 	}()
 	time.Sleep(3 * time.Second)
 
-	requireBusinessError(require,
-		apiCli.Invoke("config/config/get_active_config_by_module_name").
-			JsonRequestBody(domain.GetByModuleNameRequest{ModuleName: "SecretPolicyB"}).
-			Do(t.Context()),
-		domain.ErrorCodeConfigNotFound)
+	initial := domain.Config{}
+	err = apiCli.Invoke("config/config/get_active_config_by_module_name").
+		JsonRequestBody(domain.GetByModuleNameRequest{ModuleName: "SecretPolicyB"}).
+		JsonResponseBody(&initial).
+		Do(t.Context())
+	require.NoError(err)
+	require.Contains(string(initial.Data), "_Var(polSecret)")
 
 	// 9) Unknown module id (no schema row at all): the write policy must not
 	// panic on the missing schema — the request fails with the regular
@@ -295,8 +299,8 @@ func TestSecretPolicy(t *testing.T) {
 			JsonRequestBody(domain.IdRequest{Id: active.Id}).
 			Do(t.Context()),
 		domain.ErrorCodeInvalidConfig)
-	require.Equal("UI-экспортируемое поле не должно ссылаться на переменную с типом SECRET: polText", be.Details["secrets"])
-	require.Equal("UI-экспортируемое поле не должно ссылаться на переменную с типом SECRET: polText", be.Details["oauth.clients.0.loginEndpoint"])
+	require.Equal("UI-exposed field must not reference a variable of type SECRET: polText", be.Details["secrets"])
+	require.Equal("UI-exposed field must not reference a variable of type SECRET: polText", be.Details["oauth.clients.0.loginEndpoint"])
 
 	fetched := domain.Config{}
 	err = apiCli.Invoke("config/config/get_active_config_by_module_name").

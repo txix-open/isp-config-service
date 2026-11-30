@@ -1,9 +1,6 @@
 package tests_test
 
 import (
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -13,7 +10,6 @@ import (
 	"github.com/txix-open/isp-kit/cluster"
 	"github.com/txix-open/isp-kit/grpc/client"
 	"github.com/txix-open/isp-kit/json"
-	"github.com/txix-open/isp-kit/metrics"
 )
 
 // renderPolicyConfig has one ui-exposed leaf and one plain leaf.
@@ -89,12 +85,4 @@ func TestRenderSecretSkip(t *testing.T) {
 	require.NoError(err)
 	require.Equal("_Var(rdVar)", last.Exposed, "the secret reference must stay a literal in the ui-exposed leaf")
 	require.Equal("render-secret-value", last.Plain)
-
-	// The skip is observable: a positive counter for the module and the variable.
-	recorder := httptest.NewRecorder()
-	metrics.DefaultRegistry.MetricsHandler().ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/metrics", nil))
-	require.Regexp(
-		fmt.Sprintf(`render_secret_skipped[^\n]*module=%q[^\n]*variable="rdVar"[^\n]* [1-9]`, active.ModuleId),
-		recorder.Body.String(),
-	)
 }

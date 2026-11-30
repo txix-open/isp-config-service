@@ -79,7 +79,7 @@ func policyTestCases() []policyTestCase {
 			config:  `{"secrets": "_Var(sec_var)"}`,
 			wantErr: true,
 			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
-				"secrets": "UI-экспортируемое поле не должно ссылаться на переменную с типом SECRET: sec_var",
+				"secrets": "UI-exposed field must not reference a variable of type SECRET: sec_var",
 			},
 		},
 		{
@@ -87,7 +87,7 @@ func policyTestCases() []policyTestCase {
 			config:  `{"secrets": "_Var(sec_var) _Var(sec_var2)"}`,
 			wantErr: true,
 			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
-				"secrets": "UI-экспортируемое поле не должно ссылаться на переменные с типом SECRET: sec_var, sec_var2",
+				"secrets": "UI-exposed field must not reference variables of type SECRET: sec_var, sec_var2",
 			},
 		},
 		{
@@ -103,7 +103,7 @@ func policyTestCases() []policyTestCase {
 			config:  `{"token": "_Var(txt_var)"}`,
 			wantErr: true,
 			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
-				"token": "sensitive-поле должно ссылаться только на переменные с типом SECRET: переменная txt_var имеет тип TEXT",
+				"token": "sensitive field must reference only variables of type SECRET: variable txt_var has type TEXT",
 			},
 		},
 		{
@@ -147,7 +147,7 @@ func policyTestCases() []policyTestCase {
 			config:  `{"secrets": "_Var(sec_var)", "token": "plain-pass"}`,
 			wantErr: true,
 			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
-				"secrets": "UI-экспортируемое поле не должно ссылаться на переменную с типом SECRET: sec_var",
+				"secrets": "UI-exposed field must not reference a variable of type SECRET: sec_var",
 				"token":   "plain value in sensitive field",
 			},
 		},

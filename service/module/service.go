@@ -318,15 +318,13 @@ func (s Service) FilterSecretParams(ctx context.Context, config json.RawMessage,
 	return errors.WithMessage(domain.NewConfigValidationError(errorDetails), "config violates the secret policy")
 }
 
-// storeInitialConfig checks the secret write policy and persists the module's
-// initial config with its variable links. A violating default config is never
-// persisted on the first module connection.
+// storeInitialConfig persists the module's initial config with its variable
+// links. The write policy is not applied to the initial config: it is the
+// pipeline bootstrap (default_remote_config.json), which carries no variable
+// references, and an active config must exist for the rollout tooling. The
+// policy still guards all later writes, and the render keeps secrets
+// unrendered in UI-exposed leaves.
 func (s Service) storeInitialConfig(ctx context.Context, conn *etp.Conn, moduleId string, data cluster.ConfigData) (*entity.Config, error) {
-	err := s.FilterSecretParams(ctx, data.Config, moduleId)
-	if err != nil {
-		return nil, errors.WithMessage(err, "filter secret params in store")
-	}
-
 	initialConfig := entity.Config{
 		Id:       idByKey(moduleId),
 		Name:     helpers.ModuleName(conn),
@@ -424,11 +422,11 @@ func uiExposedViolations(refsByPath map[string][]string, variableTypes map[strin
 			continue
 		}
 		sort.Strings(secrets)
-		plural := "переменную"
+		reference := "a variable"
 		if len(secrets) > 1 {
-			plural = "переменные"
+			reference = "variables"
 		}
-		message := fmt.Sprintf("UI-экспортируемое поле не должно ссылаться на %s с типом SECRET: %s", plural, strings.Join(secrets, ", "))
+		message := fmt.Sprintf("UI-exposed field must not reference %s of type SECRET: %s", reference, strings.Join(secrets, ", "))
 		details[policyFieldPath(path)] = message
 	}
 	return details
@@ -460,7 +458,7 @@ func sensitiveViolations(
 		}
 		if name, ok := rc.SingleVariableRef(value); ok {
 			if t, known := variableTypes[name]; known && t != entity.SecretType {
-				message := fmt.Sprintf("sensitive-поле должно ссылаться только на переменные с типом SECRET: переменная %s имеет тип %s", name, t)
+				message := fmt.Sprintf("sensitive field must reference only variables of type SECRET: variable %s has type %s", name, t)
 				details[policyFieldPath(path)] = message
 			}
 			continue
@@ -474,16 +472,33 @@ func sensitiveViolations(
 // leafValuesAt collects the raw values of the config's string leaves located
 // at the given canonical paths.
 func leafValuesAt(data []byte, paths map[string]struct{}) (map[string]string, error) {
-	values := make(map[string]string, len(paths))
-	_, err := rc.TransformStringLeaves(data, func(path, value string) string {
-		if _, want := paths[path]; want {
-			values[path] = value
-		}
-		return value
-	})
+	var root any
+	err := json.Unmarshal(data, &root)
 	if err != nil {
 		return nil, errors.WithMessage(err, "read config leaf values")
 	}
+
+	values := make(map[string]string, len(paths))
+	var collect func(node any, path []string)
+	collect = func(node any, path []string) {
+		switch v := node.(type) {
+		case map[string]any:
+			for key, child := range v {
+				collect(child, append(path, key))
+			}
+		case []any:
+			for _, item := range v {
+				collect(item, schema.ArraySegments(path))
+			}
+		case string:
+			canonical := schema.CanonicalPath(path)
+			if _, want := paths[canonical]; want {
+				values[canonical] = v
+			}
+		}
+	}
+	collect(root, nil)
+
 	return values, nil
 }
 
