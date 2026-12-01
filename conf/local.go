@@ -16,7 +16,6 @@ type Local struct {
 	Rqlite                             Rqlite
 	Backup                             rqlite.Backup
 	EnableSensitiveFieldConfigChecking bool
-	ConfigWriteDeny                    bool
 }
 
 type Rqlite struct {

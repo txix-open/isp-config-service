@@ -126,13 +126,6 @@ func (l Locator) Config() *Config {
 	cleanPhantomBackendJob := backend.NewCleaner(backendService, l.logger)
 	cleanPhantomBackendWorker := worker.New(cleanPhantomBackendJob, worker.WithInterval(cleanPhantomBackendsInterval))
 
-	if l.cfg.Local.ConfigWriteDeny {
-		l.logger.Warn(
-			context.Background(),
-			"legacy configWriteDeny flag is ignored, use enableSensitiveFieldConfigChecking",
-		)
-	}
-
 	moduleService := module.NewService(
 		moduleRepo,
 		backendService,
