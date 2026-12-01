@@ -17,9 +17,10 @@ require (
 	github.com/rqlite/rqlite/v10 v10.2.7
 	github.com/stretchr/testify v1.12.1
 	github.com/tidwall/gjson v1.18.0
+	github.com/txix-open/bellows v1.2.0
 	github.com/txix-open/etp/v4 v4.1.3
 	github.com/txix-open/go-cmp v0.0.0-20240401171944-16b203530f60
-	github.com/txix-open/isp-kit v1.76.0
+	github.com/txix-open/isp-kit v1.77.1
 	github.com/xeipuuv/gojsonschema v1.2.0
 	golang.org/x/sync v0.25.0
 	google.golang.org/grpc v1.85.0
@@ -92,7 +93,6 @@ require (
 	github.com/sethvargo/go-retry v0.5.0 // indirect
 	github.com/tidwall/match v1.2.0 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect
-	github.com/txix-open/bellows v1.2.0 // indirect
 	github.com/txix-open/jsonschema v1.3.0 // indirect
 	github.com/txix-open/validator/v10 v10.0.0-20261027072444-85f3391fc5c3 // indirect
 	github.com/wk8/go-ordered-map/v2 v2.1.8 // indirect

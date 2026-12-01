@@ -9,6 +9,8 @@ grpcInnerAddress:
   port: 9002
 moduleName: isp-config-service
 
+configWriteDeny: true
+
 infraServerPort: 9006
 
 logLevel: debug

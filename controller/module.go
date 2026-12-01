@@ -2,6 +2,11 @@ package controller
 
 import (
 	"context"
+	"isp-config-service/domain"
+	"isp-config-service/entity"
+	"isp-config-service/helpers"
+
+	"github.com/txix-open/isp-kit/grpc/apierrors"
 
 	"github.com/txix-open/etp/v4"
 	"github.com/txix-open/etp/v4/msg"
@@ -9,7 +14,6 @@ import (
 	"github.com/txix-open/isp-kit/errors"
 	"github.com/txix-open/isp-kit/json"
 	"github.com/txix-open/isp-kit/log"
-	"isp-config-service/helpers"
 )
 
 var (
@@ -35,6 +39,7 @@ type ModuleService interface {
 		conn *etp.Conn,
 		data cluster.ConfigData,
 	) error
+	Audit(ctx context.Context, moduleName string) ([]domain.AuditViolation, error)
 }
 
 type Module struct {
@@ -46,6 +51,28 @@ func NewModule(service ModuleService, logger log.Logger) Module {
 	return Module{
 		service: service,
 		logger:  logger,
+	}
+}
+
+func (m Module) Audit(ctx context.Context, req domain.GetByModuleNameRequest) ([]domain.AuditViolation, error) {
+	violations, err := m.service.Audit(ctx, req.ModuleName)
+	switch {
+	case errors.Is(err, entity.ErrModuleNotFound):
+		return nil, apierrors.NewBusinessError(
+			domain.ErrorCodeModuleNotFound,
+			"module not found",
+			err,
+		)
+	case errors.Is(err, entity.ErrConfigNotFound):
+		return nil, apierrors.NewBusinessError(
+			domain.ErrorCodeConfigNotFound,
+			"active config not found",
+			err,
+		)
+	case err != nil:
+		return nil, apierrors.NewInternalServiceError(err)
+	default:
+		return violations, nil
 	}
 }
 

@@ -4,15 +4,16 @@ import (
 	"context"
 	"time"
 
+	"isp-config-service/domain"
+	"isp-config-service/entity"
+	"isp-config-service/entity/xtypes"
+
 	"github.com/google/uuid"
 	"github.com/txix-open/go-cmp/cmp"
 	"github.com/txix-open/isp-kit/errors"
 	"github.com/txix-open/isp-kit/json"
 	"github.com/txix-open/isp-kit/log"
 	"github.com/xeipuuv/gojsonschema"
-	"isp-config-service/domain"
-	"isp-config-service/entity"
-	"isp-config-service/entity/xtypes"
 )
 
 type ConfigRepo interface {
@@ -39,9 +40,15 @@ type VariableService interface {
 	SaveVariableLinks(ctx context.Context, configId string, links []entity.ConfigHasVariable) error
 }
 
+type ModuleService interface {
+	FilterSecretParams(ctx context.Context, config json.RawMessage, moduleId string) error
+	Audit(ctx context.Context, moduleName string) ([]domain.AuditViolation, error)
+}
+
 type Config struct {
 	configRepo           ConfigRepo
 	moduleRepo           ModuleRepo
+	moduleService        ModuleService
 	schemaRepo           SchemaRepo
 	eventRepo            EventRepo
 	configHistoryService ConfigHistoryService
@@ -52,6 +59,7 @@ type Config struct {
 func NewConfig(
 	configRepo ConfigRepo,
 	moduleRepo ModuleRepo,
+	moduleService ModuleService,
 	schemaRepo SchemaRepo,
 	eventRepo EventRepo,
 	configHistoryService ConfigHistoryService,
@@ -61,6 +69,7 @@ func NewConfig(
 	return Config{
 		configRepo:           configRepo,
 		moduleRepo:           moduleRepo,
+		moduleService:        moduleService,
 		schemaRepo:           schemaRepo,
 		eventRepo:            eventRepo,
 		configHistoryService: configHistoryService,
@@ -121,8 +130,13 @@ func (c Config) CreateUpdateConfig(
 	adminId int,
 	req domain.CreateUpdateConfigRequest,
 ) (*domain.CreateUpdateConfigResponse, error) {
+	err := c.moduleService.FilterSecretParams(ctx, req.Data, req.ModuleId)
+	if err != nil {
+		return nil, errors.WithMessage(err, "filter secret params")
+	}
+
 	if !req.Unsafe {
-		err := c.validateConfigUpdate(ctx, req.ModuleId, req.Data)
+		err = c.validateConfigUpdate(ctx, req.ModuleId, req.Data)
 		if err != nil {
 			return nil, errors.WithMessage(err, "validate config")
 		}
@@ -134,6 +148,123 @@ func (c Config) CreateUpdateConfig(
 			Config: newConfig, IsChanged: true}, err
 	}
 
+	return c.updateConfig(ctx, adminId, req)
+}
+
+func (c Config) GetConfigById(ctx context.Context, configId string) (*domain.Config, error) {
+	config, err := c.configRepo.GetById(ctx, configId)
+	if err != nil {
+		return nil, errors.WithMessage(err, "get config by id")
+	}
+	if config == nil {
+		return nil, entity.ErrConfigNotFound
+	}
+
+	return new(configToDto(*config, nil)), nil
+}
+
+func (c Config) MarkConfigAsActive(ctx context.Context, configId string) error {
+	cfg, err := c.configRepo.GetById(ctx, configId)
+	if err != nil {
+		return errors.WithMessage(err, "get config by id")
+	}
+	if cfg == nil {
+		return entity.ErrConfigNotFound
+	}
+
+	err = c.moduleService.FilterSecretParams(ctx, cfg.Data, cfg.ModuleId)
+	if err != nil {
+		return errors.WithMessage(err, "filter secret params")
+	}
+
+	currentActiveConfig, err := c.configRepo.GetActive(ctx, cfg.ModuleId)
+	if err != nil {
+		return errors.WithMessage(err, "get active config")
+	}
+	if currentActiveConfig != nil {
+		err := c.configRepo.SetActive(ctx, currentActiveConfig.Id, false)
+		if err != nil {
+			return errors.WithMessage(err, "deactivate config")
+		}
+	}
+
+	err = c.configRepo.SetActive(ctx, configId, true)
+	if err != nil {
+		return errors.WithMessage(err, "set active config")
+	}
+
+	err = c.emitChangeActiveConfigEvent(ctx, cfg.ModuleId)
+	if err != nil {
+		return errors.WithMessage(err, "emit change active config event")
+	}
+
+	return nil
+}
+
+func (c Config) DeleteConfig(ctx context.Context, configId string) error {
+	deleted, err := c.configRepo.DeleteNonActiveById(ctx, configId)
+	if err != nil {
+		return errors.WithMessage(err, "delete config")
+	}
+	if !deleted {
+		return entity.ErrConfigNotFoundOrActive
+	}
+	return nil
+}
+
+func (c Config) UpdateConfigName(ctx context.Context, req domain.UpdateConfigNameRequest) error {
+	exist, err := c.configRepo.UpdateConfigName(ctx, req)
+	if err != nil {
+		return errors.WithMessage(err, "update config name")
+	}
+	if !exist {
+		return entity.ErrConfigNotFound
+	}
+
+	return nil
+}
+
+func (c Config) SyncConfig(ctx context.Context, moduleName string) error {
+	modules, err := c.moduleRepo.GetByNames(ctx, []string{moduleName})
+	if err != nil {
+		return errors.WithMessage(err, "get config by module name")
+	}
+	if len(modules) == 0 {
+		return entity.ErrModuleNotFound
+	}
+
+	moduleId := modules[0].Id
+
+	activeConfig, err := c.configRepo.GetActive(ctx, moduleId)
+	if err != nil {
+		return errors.WithMessage(err, "get active config")
+	}
+	if activeConfig == nil {
+		return entity.ErrConfigNotFound
+	}
+
+	err = c.moduleService.FilterSecretParams(ctx, activeConfig.Data, moduleId)
+	if err != nil {
+		return errors.WithMessage(err, "filter secret params")
+	}
+
+	err = c.emitChangeActiveConfigEvent(ctx, moduleId)
+	if err != nil {
+		return errors.WithMessage(err, "emit change active config event")
+	}
+
+	return nil
+}
+
+func (c Config) Audit(ctx context.Context, moduleName string) ([]domain.AuditViolation, error) {
+	violations, err := c.moduleService.Audit(ctx, moduleName)
+	if err != nil {
+		return nil, errors.WithMessage(err, "audit module configs")
+	}
+	return violations, nil
+}
+
+func (c Config) updateConfig(ctx context.Context, adminId int, req domain.CreateUpdateConfigRequest) (*domain.CreateUpdateConfigResponse, error) {
 	variableExtractionResult, err := c.extractAndCheckVariables(ctx, req.Id, req.Data)
 	if err != nil {
 		return nil, errors.WithMessage(err, "extract variables")
@@ -199,92 +330,6 @@ func (c Config) CreateUpdateConfig(
 		Config: configToDto(newConfig, nil), IsChanged: true}, nil
 }
 
-func (c Config) GetConfigById(ctx context.Context, configId string) (*domain.Config, error) {
-	config, err := c.configRepo.GetById(ctx, configId)
-	if err != nil {
-		return nil, errors.WithMessage(err, "get config by id")
-	}
-	if config == nil {
-		return nil, entity.ErrConfigNotFound
-	}
-
-	return new(configToDto(*config, nil)), nil
-}
-
-func (c Config) MarkConfigAsActive(ctx context.Context, configId string) error {
-	cfg, err := c.configRepo.GetById(ctx, configId)
-	if err != nil {
-		return errors.WithMessage(err, "get config by id")
-	}
-	if cfg == nil {
-		return entity.ErrConfigNotFound
-	}
-
-	currentActiveConfig, err := c.configRepo.GetActive(ctx, cfg.ModuleId)
-	if err != nil {
-		return errors.WithMessage(err, "get active config")
-	}
-	if currentActiveConfig != nil {
-		err := c.configRepo.SetActive(ctx, currentActiveConfig.Id, false)
-		if err != nil {
-			return errors.WithMessage(err, "deactivate config")
-		}
-	}
-
-	err = c.configRepo.SetActive(ctx, configId, true)
-	if err != nil {
-		return errors.WithMessage(err, "set active config")
-	}
-
-	err = c.emitChangeActiveConfigEvent(ctx, cfg.ModuleId)
-	if err != nil {
-		return errors.WithMessage(err, "emit change active config event")
-	}
-
-	return nil
-}
-
-func (c Config) DeleteConfig(ctx context.Context, configId string) error {
-	deleted, err := c.configRepo.DeleteNonActiveById(ctx, configId)
-	if err != nil {
-		return errors.WithMessage(err, "delete config")
-	}
-	if !deleted {
-		return entity.ErrConfigNotFoundOrActive
-	}
-	return nil
-}
-
-func (c Config) UpdateConfigName(ctx context.Context, req domain.UpdateConfigNameRequest) error {
-	exist, err := c.configRepo.UpdateConfigName(ctx, req)
-	if err != nil {
-		return errors.WithMessage(err, "update config name")
-	}
-	if !exist {
-		return entity.ErrConfigNotFound
-	}
-
-	return nil
-}
-
-func (c Config) SyncConfig(ctx context.Context, moduleName string) error {
-	modules, err := c.moduleRepo.GetByNames(ctx, []string{moduleName})
-	if err != nil {
-		return errors.WithMessage(err, "get config by module name")
-	}
-	if len(modules) == 0 {
-		return entity.ErrModuleNotFound
-	}
-
-	moduleId := modules[0].Id
-	err = c.emitChangeActiveConfigEvent(ctx, moduleId)
-	if err != nil {
-		return errors.WithMessage(err, "emit change active config event")
-	}
-
-	return nil
-}
-
 func (c Config) insertNewConfig(ctx context.Context, adminId int, req domain.CreateUpdateConfigRequest) (domain.Config, error) {
 	config := entity.Config{
 		Id:       uuid.NewString(),
@@ -295,7 +340,12 @@ func (c Config) insertNewConfig(ctx context.Context, adminId int, req domain.Cre
 		Active:   false,
 		AdminId:  adminId,
 	}
-	// Check variables before insert so a config with missing variables is never persisted without links.
+
+	err := c.moduleService.FilterSecretParams(ctx, req.Data, req.ModuleId)
+	if err != nil {
+		return domain.Config{}, errors.WithMessage(err, "filter secret params")
+	}
+
 	extractResult, err := c.extractAndCheckVariables(ctx, config.Id, config.Data)
 	if err != nil {
 		return domain.Config{}, err

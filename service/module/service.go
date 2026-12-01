@@ -4,7 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"isp-config-service/domain"
+	"isp-config-service/entity"
+	"isp-config-service/entity/xtypes"
+	"isp-config-service/helpers"
+	"maps"
+	"sort"
 	"strings"
+
+	"github.com/txix-open/isp-kit/json"
 
 	"github.com/google/uuid"
 	"github.com/txix-open/etp/v4"
@@ -12,10 +21,6 @@ import (
 	"github.com/txix-open/isp-kit/cluster"
 	"github.com/txix-open/isp-kit/errors"
 	"github.com/txix-open/isp-kit/log"
-	"isp-config-service/domain"
-	"isp-config-service/entity"
-	"isp-config-service/entity/xtypes"
-	"isp-config-service/helpers"
 )
 
 const (
@@ -29,6 +34,7 @@ type Repo interface {
 		ctx context.Context,
 		moduleId string,
 	) error
+	All(ctx context.Context) ([]entity.Module, error)
 }
 
 type BackendService interface {
@@ -38,6 +44,7 @@ type BackendService interface {
 
 type ConfigSchemaRepo interface {
 	Upsert(ctx context.Context, schema entity.ConfigSchema) error
+	GetByModuleId(ctx context.Context, moduleId string) (*entity.ConfigSchema, error)
 }
 
 type ConfigRepo interface {
@@ -45,8 +52,12 @@ type ConfigRepo interface {
 	GetActive(ctx context.Context, moduleId string) (*entity.Config, error)
 }
 
+type VariableRepo interface {
+	GetVariablesByName(ctx context.Context, names map[string]struct{}) ([]entity.Variable, error)
+}
+
 type VariableService interface {
-	RenderConfig(ctx context.Context, input []byte) ([]byte, error)
+	RenderConfig(ctx context.Context, moduleId string, input []byte) ([]byte, error)
 	ExtractVariables(ctx context.Context, configId string, input []byte) (*domain.VariableExtractionResult, error)
 	SaveVariableLinks(ctx context.Context, configId string, links []entity.ConfigHasVariable) error
 }
@@ -65,6 +76,8 @@ type Service struct {
 	subscriptionService SubscriptionService
 	emitter             Emitter
 	variableService     VariableService
+	variableRepo        VariableRepo
+	configWriteDeny     bool
 	logger              log.Logger
 }
 
@@ -76,6 +89,8 @@ func NewService(
 	subscriptionService SubscriptionService,
 	emitter Emitter,
 	variableService VariableService,
+	variableRepo VariableRepo,
+	configWriteDeny bool,
 	logger log.Logger,
 ) Service {
 	return Service{
@@ -86,6 +101,8 @@ func NewService(
 		subscriptionService: subscriptionService,
 		emitter:             emitter,
 		variableService:     variableService,
+		variableRepo:        variableRepo,
+		configWriteDeny:     configWriteDeny,
 		logger:              logger,
 	}
 }
@@ -212,43 +229,6 @@ func (s Service) OnModuleConfigSchema(
 	if err != nil {
 		return errors.WithMessage(err, "get active config")
 	}
-	if config == nil {
-		initialConfig := entity.Config{
-			Id:       idByKey(moduleId),
-			Name:     helpers.ModuleName(conn),
-			ModuleId: moduleId,
-			Data:     data.Config,
-			Version:  1,
-			Active:   xtypes.Bool(true),
-		}
-
-		result, err := s.variableService.ExtractVariables(ctx, initialConfig.Id, initialConfig.Data)
-		if err != nil {
-			return errors.WithMessage(err, "extract variables from initial config")
-		}
-		if len(result.AbsentVariables) > 0 {
-			return errors.Errorf("missing variables in initial config: [%s]", strings.Join(result.AbsentVariables, ","))
-		}
-
-		err = s.configRepo.Insert(ctx, initialConfig)
-		if err != nil {
-			return errors.WithMessage(err, "insert config in store")
-		}
-		err = s.variableService.SaveVariableLinks(ctx, initialConfig.Id, result.VariableLinks)
-		if err != nil {
-			return errors.WithMessage(err, "save variable links in store")
-		}
-
-		config = &initialConfig
-	}
-
-	configData, err := s.variableService.RenderConfig(ctx, config.Data)
-	if err != nil {
-		return errors.WithMessage(err, "render config")
-	}
-	s.emitter.Emit(ctx, conn, cluster.ConfigSendConfigWhenConnected, configData)
-
-	s.subscriptionService.SubscribeToConfigChanges(conn, moduleId)
 
 	configSchema := entity.ConfigSchema{
 		Id:            uuid.NewString(),
@@ -261,10 +241,215 @@ func (s Service) OnModuleConfigSchema(
 		return errors.WithMessage(err, "upsert config schema in store")
 	}
 
+	if config == nil {
+		config, err = s.storeInitialConfig(ctx, conn, moduleId, data)
+		if err != nil {
+			return err
+		}
+	}
+
+	configData, err := s.variableService.RenderConfig(ctx, moduleId, config.Data)
+	if err != nil {
+		return errors.WithMessage(err, "render config")
+	}
+	s.emitter.Emit(ctx, conn, cluster.ConfigSendConfigWhenConnected, configData)
+
+	s.subscriptionService.SubscribeToConfigChanges(conn, moduleId)
+
 	return nil
 }
 
 func idByKey(key string) string {
 	hash := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(hash[:])
+}
+
+func (s Service) FilterSecretParams(ctx context.Context, config json.RawMessage, moduleId string) error {
+	if !s.configWriteDeny {
+		return nil
+	}
+
+	moduleSchema, err := s.configSchemaRepo.GetByModuleId(ctx, moduleId)
+	if err != nil {
+		return errors.WithMessage(err, "find module schema")
+	}
+
+	if moduleSchema == nil {
+		return nil
+	}
+
+	uiPaths, err := UIExposedPaths(moduleSchema.Data)
+	if err != nil {
+		return errors.WithMessage(err, "read schema params")
+	}
+	sensitivePaths, err := SensitivePaths(moduleSchema.Data)
+	if err != nil {
+		return errors.WithMessage(err, "read schema params")
+	}
+	if len(uiPaths) == 0 && len(sensitivePaths) == 0 {
+		return nil
+	}
+
+	leaves, err := configLeaves(config)
+	if err != nil {
+		return errors.WithMessage(err, "read config placeholders")
+	}
+
+	variableTypes, err := s.referencedVariableTypes(ctx, policyVariableNames(leaves, uiPaths, sensitivePaths))
+	if err != nil {
+		return err
+	}
+
+	errorDetails := uiExposedViolations(leaves, uiPaths, variableTypes)
+	if len(sensitivePaths) > 0 {
+		maps.Copy(errorDetails, sensitiveViolations(leaves, sensitivePaths, variableTypes))
+	}
+
+	if len(errorDetails) == 0 {
+		return nil
+	}
+
+	return errors.WithMessage(domain.NewConfigValidationError(errorDetails), "config violates the secret policy")
+}
+
+func (s Service) storeInitialConfig(ctx context.Context, conn *etp.Conn, moduleId string, data cluster.ConfigData) (*entity.Config, error) {
+	initialConfig := entity.Config{
+		Id:       idByKey(moduleId),
+		Name:     helpers.ModuleName(conn),
+		ModuleId: moduleId,
+		Data:     data.Config,
+		Version:  1,
+		Active:   xtypes.Bool(true),
+	}
+
+	result, err := s.variableService.ExtractVariables(ctx, initialConfig.Id, initialConfig.Data)
+	if err != nil {
+		return nil, errors.WithMessage(err, "extract variables from initial config")
+	}
+	if len(result.AbsentVariables) > 0 {
+		return nil, errors.Errorf("missing variables in initial config: [%s]", strings.Join(result.AbsentVariables, ","))
+	}
+
+	err = s.configRepo.Insert(ctx, initialConfig)
+	if err != nil {
+		return nil, errors.WithMessage(err, "insert config in store")
+	}
+	err = s.variableService.SaveVariableLinks(ctx, initialConfig.Id, result.VariableLinks)
+	if err != nil {
+		return nil, errors.WithMessage(err, "save variable links in store")
+	}
+
+	return &initialConfig, nil
+}
+
+func (s Service) referencedVariableTypes(ctx context.Context, names map[string]struct{}) (map[string]entity.VariableType, error) {
+	variableTypes := make(map[string]entity.VariableType, len(names))
+	if len(names) == 0 {
+		return variableTypes, nil
+	}
+
+	variables, err := s.variableRepo.GetVariablesByName(ctx, names)
+	if err != nil {
+		return nil, errors.WithMessage(err, "get variables")
+	}
+	for _, variable := range variables {
+		variableTypes[variable.Name] = variable.Type
+	}
+
+	return variableTypes, nil
+}
+
+func policyVariableNames(leaves map[string][]configLeaf, uiPaths, sensitivePaths []string) map[string]struct{} {
+	names := make(map[string]struct{})
+	for _, path := range uiPaths {
+		for _, leaf := range leaves[path] {
+			for _, name := range leaf.Refs {
+				names[name] = struct{}{}
+			}
+		}
+	}
+	for _, path := range sensitivePaths {
+		for _, leaf := range leaves[path] {
+			if isCompositeJSONString(leaf.Value) {
+				continue
+			}
+			for _, name := range leaf.Refs {
+				names[name] = struct{}{}
+			}
+		}
+	}
+	return names
+}
+
+func uiExposedViolations(leaves map[string][]configLeaf, uiPaths []string, variableTypes map[string]entity.VariableType) map[string]string {
+	details := make(map[string]string)
+	for _, path := range uiPaths {
+		seen := make(map[string]struct{})
+		secrets := make([]string, 0)
+		for _, leaf := range leaves[path] {
+			for _, name := range leaf.Refs {
+				if variableTypes[name] != entity.SecretType {
+					continue
+				}
+				if _, dup := seen[name]; dup {
+					continue
+				}
+				seen[name] = struct{}{}
+				secrets = append(secrets, name)
+			}
+		}
+		if len(secrets) == 0 {
+			continue
+		}
+		sort.Strings(secrets)
+		reference := "a variable"
+		if len(secrets) > 1 {
+			reference = "variables"
+		}
+		message := fmt.Sprintf("UI-exposed field must not reference %s of type SECRET: %s", reference, strings.Join(secrets, ", "))
+		details[path] = message
+	}
+	return details
+}
+
+func isCompositeJSONString(value string) bool {
+	trimmed := strings.TrimLeft(value, " \t\r\n")
+	if len(trimmed) == 0 {
+		return false
+	}
+	if trimmed[0] != '{' && trimmed[0] != '[' {
+		return false
+	}
+	var node any
+	err := json.Unmarshal([]byte(trimmed), &node)
+	if err != nil {
+		return false
+	}
+	switch node.(type) {
+	case map[string]any, []any:
+		return true
+	default:
+		return false
+	}
+}
+
+func sensitiveViolations(leaves map[string][]configLeaf, sensitivePaths []string, variableTypes map[string]entity.VariableType) map[string]string {
+	details := make(map[string]string)
+	for _, path := range sensitivePaths {
+		for _, leaf := range leaves[path] {
+			if leaf.Value == "" || isCompositeJSONString(leaf.Value) {
+				continue
+			}
+			if name, ok := singleVariableRef(leaf.Value); ok {
+				if t, known := variableTypes[name]; known && t != entity.SecretType {
+					details[path] = fmt.Sprintf("sensitive field must reference only variables of type SECRET: variable %s has type %s", name, t)
+					break
+				}
+				continue
+			}
+			details[path] = "plain value in sensitive field"
+			break
+		}
+	}
+	return details
 }
