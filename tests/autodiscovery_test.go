@@ -95,9 +95,9 @@ func setupTestWithAppRun(t *testing.T) (*require.Assertions, log.Logger) {
 	boot := bootstrap.New("1.0.0", conf.Remote{}, nil, cluster.GrpcTransport)
 	boot.MigrationsDir = "../migrations"
 	dataPath := dataDir(t)
-	boot.App.Config().Set("rqlite.DataPath", dataPath)
-	boot.App.Config().Set("backup.Enable", false)
-	boot.App.Config().Set("configWriteDeny", true)
+	boot.App.Config().Set("rqlite.datapath", dataPath)
+	boot.App.Config().Set("backup.enable", false)
+	boot.App.Config().Set("enablesensitivefieldconfigchecking", true)
 	logger := boot.App.Logger()
 
 	startup, err := startup.New(boot)
