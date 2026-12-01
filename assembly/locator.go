@@ -135,7 +135,7 @@ func (l Locator) Config() *Config {
 		emitter,
 		variableService,
 		variableRepo,
-		l.cfg.Local.ConfigWriteDeny,
+		l.cfg.Local.EnableSensitiveFieldConfigChecking,
 		l.logger,
 	)
 	moduleController := controller.NewModule(moduleService, l.logger)
