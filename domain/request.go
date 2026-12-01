@@ -21,6 +21,10 @@ type GetByModuleNameRequest struct {
 	ModuleName string `validate:"required"`
 }
 
+type AuditRequest struct {
+	ModuleName string
+}
+
 type UpdateSchemaRequest struct {
 	ModuleName string          `validate:"required"`
 	Schema     json.RawMessage `validate:"required" swaggertype:"object"`

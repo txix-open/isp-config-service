@@ -10,6 +10,7 @@ linters:
     - exhaustruct # не имеет смысла
     - exhaustruct_v5 # не имеет смысла
     - goconst # не всегда имеет смысл
+    - gomodguard # deprecated
     - godot # не актуально для swagger
     - godox # не позволяет оставлять todo
     - musttag # у нас собственное правило: не используем теги, если работаем с пакетом isp-kit/json и с внутренними структурами(между нашими сервисами), при этом теги обязательный для всех внешних для нас структур
@@ -63,6 +64,9 @@ linters:
           - unqueryvet
           - prealloc
         path: ".*_test\\.go$"
+      - linters:
+          - testpackage
+        path: service/module # юниты обходов и аудита требуют доступа к неэкспортированным функциям
     paths:
       - third_party$
       - builtin$

@@ -10,6 +10,13 @@ type DeleteResponse struct {
 	Deleted int
 }
 
+type AuditViolation struct {
+	Module    string
+	Path      string
+	Variables []string
+	Reason    string
+}
+
 type CreateUpdateConfigResponse struct {
 	Config
 
