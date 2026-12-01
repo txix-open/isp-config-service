@@ -13,8 +13,6 @@ func textVar(name, value string) entity.Variable {
 	return entity.Variable{Name: name, Type: entity.TextType, Value: value}
 }
 
-// secretVar builds a SECRET variable named "s1" (the name is fixed for all
-// the render cases below).
 func secretVar(value string) entity.Variable {
 	return entity.Variable{Name: "s1", Type: entity.SecretType, Value: value}
 }
@@ -164,8 +162,6 @@ func TestRenderUndefined(t *testing.T) {
 func TestRenderUndefinedInUI(t *testing.T) {
 	t.Parallel()
 
-	// A variable that does not exist cannot be proven SECRET, so it is
-	// reported undefined instead of silently kept as a literal.
 	_, skipped, undefined, err := variable.Render(
 		[]byte(`{"a":"_Var(ghost)"}`),
 		[]string{"a"},
@@ -303,9 +299,6 @@ func TestRenderEscapes(t *testing.T) {
 func TestRenderCompositeInUIKeepsSecret(t *testing.T) {
 	t.Parallel()
 
-	// A composite JSON string on a UI path follows the same rule as a plain
-	// UI string: the SECRET reference stays a literal, so the secret value
-	// never reaches the interface.
 	composite, err := json.Marshal(map[string]any{"a": "_Var(s1)"})
 	if err != nil {
 		t.Fatalf("marshal composite: %v", err)
@@ -341,8 +334,6 @@ func TestRenderCompositeInUIKeepsSecret(t *testing.T) {
 	if got := m["plain"]; got != "_Var(s1)" {
 		t.Fatalf("plain = %v, want the literal placeholder", got)
 	}
-	// both UI leaves carry the skipped secret reference; the map iteration
-	// order under a path is not guaranteed
 	if len(skipped) != 2 {
 		t.Fatalf("skipped = %v, want 2 entries", skipped)
 	}
@@ -364,8 +355,6 @@ func TestRenderCompositeInUIKeepsSecret(t *testing.T) {
 func TestRenderCompositeOutsideUISubstituted(t *testing.T) {
 	t.Parallel()
 
-	// A composite JSON string outside the UI paths: every reference is
-	// substituted, SECRET included.
 	composite, err := json.Marshal(map[string]any{"a": "_Var(s1)"})
 	if err != nil {
 		t.Fatalf("marshal composite: %v", err)

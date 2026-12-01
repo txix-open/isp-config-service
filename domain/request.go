@@ -21,8 +21,6 @@ type GetByModuleNameRequest struct {
 	ModuleName string `validate:"required"`
 }
 
-// AuditRequest is the filter of the secret policy audit report. An empty
-// ModuleName reports every module.
 type AuditRequest struct {
 	ModuleName string
 }

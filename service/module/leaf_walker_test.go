@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// singleLeaf returns the sole leaf at path, failing the test otherwise.
 func singleLeaf(t *testing.T, leaves map[string][]configLeaf, path string) configLeaf {
 	t.Helper()
 	atPath := leaves[path]
@@ -16,7 +15,6 @@ func singleLeaf(t *testing.T, leaves map[string][]configLeaf, path string) confi
 	return atPath[0]
 }
 
-// leafWithValue returns the leaf at path whose raw value matches.
 func leafWithValue(t *testing.T, leaves map[string][]configLeaf, path, value string) configLeaf {
 	t.Helper()
 	for _, leaf := range leaves[path] {
@@ -48,13 +46,10 @@ func TestConfigLeaves(t *testing.T) {
 		t.Fatalf("secrets.Refs = %v, want [secret_token]", got)
 	}
 
-	// Contains (not prefix), de-duplicated, in order of first occurrence.
 	if got := singleLeaf(t, leaves, "mixed").Refs; !reflect.DeepEqual(got, []string{"a", "b"}) {
 		t.Fatalf("mixed.Refs = %v, want [a b]", got)
 	}
 
-	// Array elements live under the field's canonical ".0" element path;
-	// every element is a leaf.
 	if got := leafWithValue(t, leaves, "list.0", "_Var(c)").Refs; !reflect.DeepEqual(got, []string{"c"}) {
 		t.Fatalf("list[c].Refs = %v, want [c]", got)
 	}
@@ -68,12 +63,10 @@ func TestConfigLeaves(t *testing.T) {
 		t.Fatalf("nested.arr.e = %v, want 2 leaves", leaves["nested.arr.0.e"])
 	}
 
-	// String leaves without references are reported too.
 	if got := singleLeaf(t, leaves, "plain").Refs; got != nil {
 		t.Fatalf("plain.Refs = %v, want nil", got)
 	}
 
-	// No spurious paths.
 	if len(leaves) != 5 {
 		t.Fatalf("expected 5 paths, got %d: %v", len(leaves), leaves)
 	}
@@ -94,9 +87,6 @@ func TestConfigLeavesNonStringLeaves(t *testing.T) {
 func TestConfigLeavesCompositeStrings(t *testing.T) {
 	t.Parallel()
 
-	// Composite values are JSON documents stored as plain strings: they are
-	// walked like any other leaf, the consumer decides the policy (skip for
-	// the sensitive write check, report for the audit).
 	compositeObj, err := json.Marshal(map[string]any{"a": "_Var(secret_token)"})
 	if err != nil {
 		t.Fatalf("marshal composite object: %v", err)

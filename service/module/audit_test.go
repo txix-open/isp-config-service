@@ -12,7 +12,6 @@ import (
 	"github.com/txix-open/isp-kit/errors"
 )
 
-// auditVariables is the default variable set: s1 is SECRET, t1 is TEXT.
 func auditVariables() map[string]entity.VariableType {
 	return map[string]entity.VariableType{
 		"s1": entity.SecretType,
@@ -20,7 +19,6 @@ func auditVariables() map[string]entity.VariableType {
 	}
 }
 
-// objectSchema marshals a properties map into a minimal JSON schema.
 func auditObjectSchema(t *testing.T, properties map[string]any) []byte {
 	t.Helper()
 	schema, err := json.Marshal(map[string]any{
@@ -33,9 +31,6 @@ func auditObjectSchema(t *testing.T, properties map[string]any) []byte {
 	return schema
 }
 
-// auditModuleFixture walks a schema and a config through the public
-// auditModule function with the default variable set and returns the
-// violations of module m1.
 func auditModuleFixture(t *testing.T, schemaData []byte, configData []byte) []domain.AuditViolation {
 	t.Helper()
 	leaves, err := configLeaves(configData)
@@ -65,9 +60,6 @@ func TestAuditModuleIntersection(t *testing.T) {
 	configData := []byte(`{"ui":"_Var(s1) _Var(t1)","plain":"_Var(s1)"}`)
 
 	violations := auditModuleFixture(t, schema, configData)
-	// Only the UI leaf with the secret reference is reported; the same
-	// reference in the plain leaf and the TEXT reference in the UI leaf are
-	// not.
 	want := []domain.AuditViolation{{
 		Module:    "m1",
 		Path:      "ui",
@@ -105,8 +97,6 @@ func TestAuditModuleArrayPath(t *testing.T) {
 }
 
 func TestAuditModuleCompositeReported(t *testing.T) {
-	// the report covers references hidden inside composite JSON strings
-	// (report-only for the write policy, always reported by the audit)
 	t.Parallel()
 	schema := auditObjectSchema(t, map[string]any{
 		"secrets": map[string]any{"type": "string", "x-ui-exposed": true},
@@ -115,7 +105,6 @@ func TestAuditModuleCompositeReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the composite is a JSON document stored as a plain string value
 	configData, err := json.Marshal(map[string]any{"secrets": string(composite)})
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +190,6 @@ func TestAuditModuleBothClasses(t *testing.T) {
 	requireAuditViolations(t, violations, want)
 }
 
-// auditFakeModuleRepo implements the module Repo contract with static data.
 type auditFakeModuleRepo struct {
 	modules []entity.Module
 }
@@ -218,7 +206,6 @@ func (r auditFakeModuleRepo) All(ctx context.Context) ([]entity.Module, error) {
 	return r.modules, nil
 }
 
-// auditFakeConfigRepo implements the ConfigRepo contract with static data.
 type auditFakeConfigRepo struct {
 	active map[string]*entity.Config
 }
@@ -231,8 +218,6 @@ func (r auditFakeConfigRepo) GetActive(ctx context.Context, moduleId string) (*e
 	return r.active[moduleId], nil
 }
 
-// auditFakeSchemaRepo implements the ConfigSchemaRepo contract with static
-// data; absent modules yield a nil schema, as the real repository does.
 type auditFakeSchemaRepo struct {
 	schemas map[string]*entity.ConfigSchema
 }
@@ -245,8 +230,6 @@ func (r auditFakeSchemaRepo) GetByModuleId(ctx context.Context, moduleId string)
 	return r.schemas[moduleId], nil
 }
 
-// auditFakeVariableRepo implements the VariableRepo contract with static
-// data.
 type auditFakeVariableRepo struct {
 	variables []entity.Variable
 }

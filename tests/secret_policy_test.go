@@ -35,8 +35,6 @@ type businessError struct {
 	Details      map[string]any `json:"details"`
 }
 
-// requireBusinessError decodes the business error carried in the gRPC status
-// details and asserts its error code.
 func requireBusinessError(require *require.Assertions, err error, code int) businessError {
 	require.Error(err)
 	st, ok := status.FromError(err)
@@ -64,7 +62,6 @@ func TestSecretPolicy(t *testing.T) {
 	require.NoError(err)
 	apiCli.Upgrade([]string{"127.0.0.1:9002"})
 
-	// Variables: one SECRET, one TEXT.
 	err = apiCli.Invoke("config/variable/upsert").
 		JsonRequestBody([]domain.UpsertVariableRequest{
 			{Name: "polSecret", Description: "test", Type: "SECRET", Value: "top-secret"},
@@ -73,8 +70,6 @@ func TestSecretPolicy(t *testing.T) {
 		Do(t.Context())
 	require.NoError(err)
 
-	// Module A: the default config references only the TEXT variable; the
-	// initial config is persisted on the first connection.
 	eventHandler := newClusterEventHandler()
 	clientA := newClusterClientWith(
 		t,
@@ -100,8 +95,6 @@ func TestSecretPolicy(t *testing.T) {
 	require.NoError(err)
 	require.NotEmpty(active.Id)
 
-	// 1) Update: a SECRET variable in a UI-exposed field is rejected with a
-	// per-path detail, and the config is not changed.
 	be := requireBusinessError(require,
 		apiCli.Invoke("config/config/create_update_config").
 			JsonRequestBody(domain.CreateUpdateConfigRequest{
@@ -124,7 +117,6 @@ func TestSecretPolicy(t *testing.T) {
 		`{"secrets":"_Var(polText)","plain":"p","oauth":{"clients":[{"clientId":"a","loginEndpoint":"_Var(polText)"}]}}`,
 		string(active.Data))
 
-	// 2) unsafe=true does not bypass the policy.
 	be = requireBusinessError(require,
 		apiCli.Invoke("config/config/create_update_config").
 			JsonRequestBody(domain.CreateUpdateConfigRequest{
@@ -139,7 +131,6 @@ func TestSecretPolicy(t *testing.T) {
 		domain.ErrorCodeInvalidConfig)
 	require.Equal("UI-exposed field must not reference a variable of type SECRET: polSecret", be.Details["secrets"])
 
-	// 3) Insert path (empty Id): the new config is not created.
 	be = requireBusinessError(require,
 		apiCli.Invoke("config/config/create_update_config").
 			JsonRequestBody(domain.CreateUpdateConfigRequest{
@@ -151,8 +142,6 @@ func TestSecretPolicy(t *testing.T) {
 		domain.ErrorCodeInvalidConfig)
 	require.Equal("UI-exposed field must not reference a variable of type SECRET: polSecret", be.Details["secrets"])
 
-	// 4) Nested array path: the detail key matches the gojsonschema field
-	// format used by schema validation errors.
 	be = requireBusinessError(require,
 		apiCli.Invoke("config/config/create_update_config").
 			JsonRequestBody(domain.CreateUpdateConfigRequest{
@@ -166,7 +155,6 @@ func TestSecretPolicy(t *testing.T) {
 		domain.ErrorCodeInvalidConfig)
 	require.Equal("UI-exposed field must not reference a variable of type SECRET: polSecret", be.Details["oauth.clients.0.loginEndpoint"])
 
-	// 5) A SECRET variable outside a UI-exposed field is allowed.
 	err = apiCli.Invoke("config/config/create_update_config").
 		JsonRequestBody(domain.CreateUpdateConfigRequest{
 			Id:       active.Id,
@@ -178,7 +166,6 @@ func TestSecretPolicy(t *testing.T) {
 		Do(t.Context())
 	require.NoError(err)
 
-	// Restore the original data for the sync checks below.
 	active = domain.Config{}
 	err = apiCli.Invoke("config/config/get_active_config_by_module_name").
 		JsonRequestBody(domain.GetByModuleNameRequest{ModuleName: "SecretPolicyA"}).
@@ -196,7 +183,6 @@ func TestSecretPolicy(t *testing.T) {
 		Do(t.Context())
 	require.NoError(err)
 
-	// 6) Sync with a compliant active config succeeds and re-pushes it.
 	err = apiCli.Invoke("config/config/sync").
 		JsonRequestBody(domain.SyncConfigRequest{ModuleName: "SecretPolicyA"}).
 		Do(t.Context())
@@ -205,9 +191,6 @@ func TestSecretPolicy(t *testing.T) {
 	require.GreaterOrEqual(len(eventHandler.ReceivedConfigs()), 2)
 	pushedBefore := len(eventHandler.ReceivedConfigs())
 
-	// 7) The variable referenced by the stored config becomes SECRET (the
-	// legacy regime): sync is rejected with per-path details and nothing is
-	// re-pushed.
 	err = apiCli.Invoke("config/variable/upsert").
 		JsonRequestBody([]domain.UpsertVariableRequest{{
 			Name: "polText", Description: "test", Type: "SECRET", Value: "now-secret",
@@ -215,7 +198,6 @@ func TestSecretPolicy(t *testing.T) {
 		Do(t.Context())
 	require.NoError(err)
 	time.Sleep(3 * time.Second)
-	// The variable change itself triggers a re-render push.
 	require.Greater(len(eventHandler.ReceivedConfigs()), pushedBefore)
 
 	be = requireBusinessError(require,
@@ -227,13 +209,8 @@ func TestSecretPolicy(t *testing.T) {
 	require.Equal("UI-exposed field must not reference a variable of type SECRET: polText", be.Details["oauth.clients.0.loginEndpoint"])
 
 	time.Sleep(3 * time.Second)
-	// No extra push: the rejected sync did not emit a change event.
 	require.Len(eventHandler.ReceivedConfigs(), pushedBefore+1)
 
-	// 8) First connection of module B: the default config references a SECRET
-	// variable in a UI-exposed field. The initial config is persisted anyway —
-	// it is the pipeline bootstrap, and the write policy applies to edits only;
-	// the render guard keeps the reference unrendered in the UI-exposed leaf.
 	clientB := newClusterClientWith(
 		t,
 		"SecretPolicyB",
@@ -258,9 +235,6 @@ func TestSecretPolicy(t *testing.T) {
 	require.NoError(err)
 	require.Contains(string(initial.Data), "_Var(polSecret)")
 
-	// 9) Unknown module id (no schema row at all): the write policy must not
-	// panic on the missing schema — the request fails with the regular
-	// schema-not-found error, not an internal one.
 	be = requireBusinessError(require,
 		apiCli.Invoke("config/config/create_update_config").
 			JsonRequestBody(domain.CreateUpdateConfigRequest{
@@ -272,11 +246,6 @@ func TestSecretPolicy(t *testing.T) {
 		domain.ErrorCodeSchemaNotFound)
 	require.Empty(be.Details)
 
-	// 10) mark_config_as_active: the active config of module A now violates
-	// the policy (its referenced variable became SECRET after the config was
-	// saved — the legacy regime). Activating a saved config must pass the
-	// policy, so rolling back to the violating config is rejected with
-	// per-path details and the active config is not switched.
 	var marked domain.CreateUpdateConfigResponse
 	err = apiCli.Invoke("config/config/create_update_config").
 		JsonRequestBody(domain.CreateUpdateConfigRequest{

@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// rawSchema marshals a schema document; the reader tests build the schemas
-// by hand so that they do not depend on the kit's generator.
 func rawSchema(t *testing.T, document map[string]any) []byte {
 	t.Helper()
 	data, err := json.Marshal(document)
@@ -93,8 +91,6 @@ func TestUIExposedPathsUnmarked(t *testing.T) {
 	}
 }
 
-// A ui-exposed mark on an array node marks the elements: the path must match
-// configLeaves's element paths under the array's own field.
 func TestUIExposedPathsStringArray(t *testing.T) {
 	t.Parallel()
 
@@ -162,8 +158,6 @@ func TestSensitivePaths(t *testing.T) {
 	}
 }
 
-// The reader is keyed by the keyword: a schema carrying both marks must
-// yield each wrapper only its own paths, with no cross-leak.
 func TestPathsKeywordIsolation(t *testing.T) {
 	t.Parallel()
 

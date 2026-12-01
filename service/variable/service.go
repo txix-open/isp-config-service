@@ -281,9 +281,6 @@ func (s Service) SaveVariableLinks(ctx context.Context, configId string, links [
 	return nil
 }
 
-// uiPaths returns the canonical paths of the module's ui-exposed leaves. A
-// module without a schema (or with a schema without the keyword) yields an
-// empty set, so rendering behaves as before.
 func (s Service) uiPaths(ctx context.Context, moduleId string) ([]string, error) {
 	schemaRow, err := s.schemaRepo.GetByModuleId(ctx, moduleId)
 	if err != nil {

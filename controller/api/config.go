@@ -323,7 +323,6 @@ func (c Config) SyncConfig(ctx context.Context, req domain.SyncConfigRequest) er
 	}
 }
 
-// Audit
 // @Summary Метод получения отчёта о нарушениях секретной политики
 // @Description Возвращает нарушения секретной политики в активных конфигурациях: ссылки на SECRET в UI-экспонируемых полях и не-SECRET значения в sensitive-полях
 // @Tags Конфигурация

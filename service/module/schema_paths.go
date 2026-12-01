@@ -12,23 +12,14 @@ const (
 	sensitiveKeyword = "x-sensitive"
 )
 
-// UIExposedPaths returns the sorted dot paths of the schema's fields marked
-// with the x-ui-exposed keyword. Array elements are rendered as the canonical
-// ".0" segment ("oauth.clients.0.loginEndpoint"), so the result matches the
-// normalized leaf paths of configLeaves and the gojsonschema field paths of
-// schema validation errors.
 func UIExposedPaths(data []byte) ([]string, error) {
 	return keywordPaths(data, uiExposedKeyword)
 }
 
-// SensitivePaths returns the sorted dot paths of the schema's fields marked
-// with the x-sensitive keyword. See UIExposedPaths for the path format.
 func SensitivePaths(data []byte) ([]string, error) {
 	return keywordPaths(data, sensitiveKeyword)
 }
 
-// keywordPaths returns the sorted dot paths of the schema's fields marked
-// with the keyword.
 func keywordPaths(data []byte, keyword string) ([]string, error) {
 	var root any
 	err := json.Unmarshal(data, &root)
@@ -64,7 +55,6 @@ func collectTagged(node any, path string, paths *[]string, keyword string) {
 		}
 	}
 
-	// Array elements are rendered as the canonical ".0" segment.
 	switch items := obj["items"].(type) {
 	case map[string]any:
 		collectTagged(items, joinPath(path, "0"), paths, keyword)

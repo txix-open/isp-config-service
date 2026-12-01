@@ -11,12 +11,6 @@ import (
 	"github.com/txix-open/isp-kit/errors"
 )
 
-// Audit reports the active configs that reference SECRET variables on
-// ui-exposed fields or hold non-SECRET values in sensitive fields. Those
-// values were already rendered into module browsers, so the variables must
-// be rotated. A module without an active config or a schema is skipped; the
-// report does not depend on the config write policy. An empty moduleName
-// reports every module.
 func (s Service) Audit(ctx context.Context, moduleName string) ([]domain.AuditViolation, error) {
 	modules, err := s.moduleRepo.All(ctx)
 	if err != nil {
@@ -34,7 +28,7 @@ func (s Service) Audit(ctx context.Context, moduleName string) ([]domain.AuditVi
 			return nil, errors.WithMessage(err, "get active config")
 		}
 		if config == nil {
-			continue // no active config — nothing to audit
+			continue
 		}
 
 		schema, err := s.configSchemaRepo.GetByModuleId(ctx, module.Id)
@@ -71,8 +65,6 @@ func (s Service) Audit(ctx context.Context, moduleName string) ([]domain.AuditVi
 	return violations, nil
 }
 
-// leafVariableNames collects every variable name referenced anywhere in the
-// leaves.
 func leafVariableNames(leaves map[string][]configLeaf) map[string]struct{} {
 	names := make(map[string]struct{})
 	for _, leafs := range leaves {
@@ -85,12 +77,6 @@ func leafVariableNames(leaves map[string][]configLeaf) map[string]struct{} {
 	return names
 }
 
-// auditModule returns the violations of a single module: ui-exposed paths whose
-// config references SECRET variables, and sensitive paths whose config value is
-// not a single reference to a SECRET variable. Unlike the write policy, the
-// audit reports composite JSON strings: refs inside a composite on a UI path
-// were rendered into module browsers, and a composite value in a sensitive
-// field is reported as a plain value.
 func auditModule(
 	moduleName string,
 	schemaData []byte,
@@ -116,8 +102,6 @@ func auditModule(
 	return violations, nil
 }
 
-// auditUiExposed reports the ui-exposed paths whose leaves reference SECRET
-// variables, de-duplicated per path.
 func auditUiExposed(
 	moduleName string,
 	uiPaths []string,
@@ -154,9 +138,6 @@ func auditUiExposed(
 	return violations
 }
 
-// auditSensitive reports the first violating element of each sensitive path:
-// a single reference to a non-SECRET variable or a plain value, including
-// composite JSON strings.
 func auditSensitive(
 	moduleName string,
 	sensitivePaths []string,
@@ -167,11 +148,11 @@ func auditSensitive(
 	for _, path := range sensitivePaths {
 		for _, leaf := range leaves[path] {
 			if leaf.Value == "" {
-				continue // absent or empty element
+				continue
 			}
 			if name, isRef := singleVariableRef(leaf.Value); isRef {
 				if variableTypes[name] == entity.SecretType {
-					continue // a reference to a SECRET variable is compliant
+					continue
 				}
 				violations = append(violations, domain.AuditViolation{
 					Module:    moduleName,

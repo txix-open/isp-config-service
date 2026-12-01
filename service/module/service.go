@@ -264,10 +264,6 @@ func idByKey(key string) string {
 	return hex.EncodeToString(hash[:])
 }
 
-// FilterSecretParams checks the config against the secret write policy:
-// ui-exposed fields must not reference SECRET variables, and sensitive fields
-// must hold only a single reference to a SECRET variable. A no-op when the
-// config write policy is disabled.
 func (s Service) FilterSecretParams(ctx context.Context, config json.RawMessage, moduleId string) error {
 	if !s.configWriteDeny {
 		return nil
@@ -316,12 +312,6 @@ func (s Service) FilterSecretParams(ctx context.Context, config json.RawMessage,
 	return errors.WithMessage(domain.NewConfigValidationError(errorDetails), "config violates the secret policy")
 }
 
-// storeInitialConfig persists the module's initial config with its variable
-// links. The write policy is not applied to the initial config: it is the
-// pipeline bootstrap (default_remote_config.json), which carries no variable
-// references, and an active config must exist for the rollout tooling. The
-// policy still guards all later writes, and the render keeps secrets
-// unrendered in UI-exposed leaves.
 func (s Service) storeInitialConfig(ctx context.Context, conn *etp.Conn, moduleId string, data cluster.ConfigData) (*entity.Config, error) {
 	initialConfig := entity.Config{
 		Id:       idByKey(moduleId),
@@ -352,8 +342,6 @@ func (s Service) storeInitialConfig(ctx context.Context, conn *etp.Conn, moduleI
 	return &initialConfig, nil
 }
 
-// referencedVariableTypes resolves the types of the variables referenced on
-// the policy paths.
 func (s Service) referencedVariableTypes(ctx context.Context, names map[string]struct{}) (map[string]entity.VariableType, error) {
 	variableTypes := make(map[string]entity.VariableType, len(names))
 	if len(names) == 0 {
@@ -371,10 +359,6 @@ func (s Service) referencedVariableTypes(ctx context.Context, names map[string]s
 	return variableTypes, nil
 }
 
-// policyVariableNames collects the variable names referenced on the policy
-// paths. Composite leaves are report-only for the sensitive check only:
-// their refs are counted on ui-exposed paths (the whole value is declared
-// exposed to the interface) but skipped on sensitive paths.
 func policyVariableNames(leaves map[string][]configLeaf, uiPaths, sensitivePaths []string) map[string]struct{} {
 	names := make(map[string]struct{})
 	for _, path := range uiPaths {
@@ -397,9 +381,6 @@ func policyVariableNames(leaves map[string][]configLeaf, uiPaths, sensitivePaths
 	return names
 }
 
-// uiExposedViolations reports the ui-exposed paths that reference SECRET
-// variables, including references hidden inside composite JSON strings (the
-// whole value of a ui-exposed field is declared exposed to the interface).
 func uiExposedViolations(leaves map[string][]configLeaf, uiPaths []string, variableTypes map[string]entity.VariableType) map[string]string {
 	details := make(map[string]string)
 	for _, path := range uiPaths {
@@ -452,9 +433,6 @@ func isCompositeJSONString(value string) bool {
 	}
 }
 
-// sensitiveViolations reports the sensitive paths whose value is not a single
-// reference to a SECRET variable. Composite JSON strings are report-only and
-// never rejected; any array element with a violating value reports the path.
 func sensitiveViolations(leaves map[string][]configLeaf, sensitivePaths []string, variableTypes map[string]entity.VariableType) map[string]string {
 	details := make(map[string]string)
 	for _, path := range sensitivePaths {

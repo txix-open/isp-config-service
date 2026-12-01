@@ -15,17 +15,11 @@ var (
 	stringToIntPattern = regexp.MustCompile(`"_ToInt\((\d+)\)"`)
 )
 
-// skippedRef names a UI-exposed path and a SECRET variable left unrendered there.
 type skippedRef struct {
 	Path     string
 	Variable string
 }
 
-// Render substitutes _Var(name) references in the config's string leaves.
-// On UI-exposed paths (uiPaths) references to SECRET variables are left as
-// literals and reported in skipped; every other reference is substituted.
-// Composite JSON string leaves are treated like any other string: the same
-// UI-path rule applies to the references they contain.
 func Render(input []byte, uiPaths []string, vars map[string]entity.Variable) ([]byte, []skippedRef, []string, error) {
 	uiSet := make(map[string]struct{}, len(uiPaths))
 	for _, path := range uiPaths {

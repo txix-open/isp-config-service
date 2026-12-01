@@ -12,7 +12,6 @@ import (
 	"github.com/txix-open/isp-kit/json"
 )
 
-// renderPolicyConfig has one ui-exposed leaf and one plain leaf.
 type renderPolicyConfig struct {
 	Exposed string `schemaGen:"uiExposed"`
 	Plain   string
@@ -68,7 +67,6 @@ func TestRenderSecretSkip(t *testing.T) {
 	require.Equal("render-visible", first.Exposed)
 	require.Equal("render-visible", first.Plain)
 
-	// Legacy regime: the variable referenced by the stored config becomes SECRET.
 	err = apiCli.Invoke("config/variable/upsert").
 		JsonRequestBody([]domain.UpsertVariableRequest{{
 			Name:        "rdVar",

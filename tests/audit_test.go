@@ -26,7 +26,6 @@ func TestAuditApi(t *testing.T) {
 	require.NoError(err)
 	apiCli.Upgrade([]string{"127.0.0.1:9002"})
 
-	// Variables: one SECRET, one TEXT.
 	err = apiCli.Invoke("config/variable/upsert").
 		JsonRequestBody([]domain.UpsertVariableRequest{
 			{Name: "audSecret", Description: "test", Type: "SECRET", Value: "top-secret"},
@@ -35,9 +34,6 @@ func TestAuditApi(t *testing.T) {
 		Do(t.Context())
 	require.NoError(err)
 
-	// Module A: the initial config references the SECRET variable in the
-	// ui-exposed field and holds a plain value in the sensitive field. The
-	// initial config is persisted as is — it is the pipeline bootstrap.
 	clientA := newClusterClientWith(
 		t,
 		"AuditA",
@@ -53,8 +49,6 @@ func TestAuditApi(t *testing.T) {
 		require.NoError(err) //nolint:testifylint
 	}()
 
-	// Module B: a compliant config — a TEXT reference in the ui-exposed
-	// field and a single SECRET reference in the sensitive field.
 	clientB := newClusterClientWith(
 		t,
 		"AuditB",
@@ -71,7 +65,6 @@ func TestAuditApi(t *testing.T) {
 	}()
 	time.Sleep(3 * time.Second)
 
-	// The report over every module covers only the violating module.
 	var all []domain.AuditViolation
 	err = apiCli.Invoke("config/config/audit").
 		JsonRequestBody(domain.AuditRequest{}).
@@ -86,7 +79,6 @@ func TestAuditApi(t *testing.T) {
 		all,
 	)
 
-	// The report filtered by module name.
 	var byName []domain.AuditViolation
 	err = apiCli.Invoke("config/config/audit").
 		JsonRequestBody(domain.AuditRequest{ModuleName: "AuditA"}).
@@ -96,7 +88,6 @@ func TestAuditApi(t *testing.T) {
 	require.Len(byName, 2)
 	require.Equal("AuditA", byName[0].Module)
 
-	// The compliant module yields no violations.
 	var compliant []domain.AuditViolation
 	err = apiCli.Invoke("config/config/audit").
 		JsonRequestBody(domain.AuditRequest{ModuleName: "AuditB"}).
@@ -105,7 +96,6 @@ func TestAuditApi(t *testing.T) {
 	require.NoError(err)
 	require.Empty(compliant)
 
-	// An unknown module name matches nothing.
 	var absent []domain.AuditViolation
 	err = apiCli.Invoke("config/config/audit").
 		JsonRequestBody(domain.AuditRequest{ModuleName: "Absent"}).

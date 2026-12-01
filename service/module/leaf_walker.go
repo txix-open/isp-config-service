@@ -10,26 +10,14 @@ import (
 
 var (
 	variableRefPattern = regexp.MustCompile(`_Var\((.*?)\)`)
-
-	// arrayIndexPattern renders the array segments bellows adds to leaf keys
-	// ("clients.[0].name") as the canonical ".0" element segment
-	arrayIndexPattern = regexp.MustCompile(`\.\[\d+\]`)
+	arrayIndexPattern  = regexp.MustCompile(`\.\[\d+\]`)
 )
 
-// configLeaf is a string leaf of a config document: its raw value and the
-// variable references it contains (de-duplicated, in order of first
-// occurrence).
 type configLeaf struct {
 	Value string
 	Refs  []string
 }
 
-// configLeaves walks the config document once and returns every string leaf
-// keyed by its dot path. Array elements are rendered as the canonical ".0"
-// segment ("oauth.clients.0.loginEndpoint"), so all elements of an array
-// live under the same path in the same format as the gojsonschema field
-// paths of schema validation errors and as the paths returned by
-// UIExposedPaths. The order of leaves under one path is not guaranteed.
 func configLeaves(data []byte) (map[string][]configLeaf, error) {
 	var root any
 	err := json.Unmarshal(data, &root)
@@ -53,8 +41,6 @@ func configLeaves(data []byte) (map[string][]configLeaf, error) {
 	return leaves, nil
 }
 
-// variableRefs extracts the _Var(name) references from value, de-duplicated
-// in order of first occurrence.
 func variableRefs(value string) []string {
 	matches := variableRefPattern.FindAllStringSubmatch(value, -1)
 	if len(matches) == 0 {
@@ -73,10 +59,6 @@ func variableRefs(value string) []string {
 	return names
 }
 
-// singleVariableRef reports whether value consists of exactly one _Var(name)
-// reference with no surrounding text, and returns the referenced name.
-// Mixed values ("prefix _Var(a)"), multiple references and plain strings are
-// not single references.
 func singleVariableRef(value string) (string, bool) {
 	match := variableRefPattern.FindStringSubmatch(value)
 	if match == nil || match[0] != value {

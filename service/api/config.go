@@ -256,8 +256,6 @@ func (c Config) SyncConfig(ctx context.Context, moduleName string) error {
 	return nil
 }
 
-// Audit reports the secret policy violations of the active configs. An empty
-// moduleName reports every module.
 func (c Config) Audit(ctx context.Context, moduleName string) ([]domain.AuditViolation, error) {
 	violations, err := c.moduleService.Audit(ctx, moduleName)
 	if err != nil {
@@ -266,8 +264,6 @@ func (c Config) Audit(ctx context.Context, moduleName string) ([]domain.AuditVio
 	return violations, nil
 }
 
-// updateConfig updates an existing config version, records the history and
-// variable links, and emits the active-config change event when needed.
 func (c Config) updateConfig(ctx context.Context, adminId int, req domain.CreateUpdateConfigRequest) (*domain.CreateUpdateConfigResponse, error) {
 	variableExtractionResult, err := c.extractAndCheckVariables(ctx, req.Id, req.Data)
 	if err != nil {
@@ -350,7 +346,6 @@ func (c Config) insertNewConfig(ctx context.Context, adminId int, req domain.Cre
 		return domain.Config{}, errors.WithMessage(err, "filter secret params")
 	}
 
-	// Check variables before insert so a config with missing variables is never persisted without links.
 	extractResult, err := c.extractAndCheckVariables(ctx, config.Id, config.Data)
 	if err != nil {
 		return domain.Config{}, err

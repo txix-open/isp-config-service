@@ -40,8 +40,6 @@ func (r fakeVariableRepo) GetVariablesByName(ctx context.Context, names map[stri
 	return out, nil
 }
 
-// policyService builds a module Service wired with the policy dependencies;
-// the remaining dependencies are unused by FilterSecretParams and left nil.
 func policyService(schema *entity.ConfigSchema, varRepo fakeVariableRepo, deny bool) module.Service {
 	return module.NewService(nil, nil, nil, fakeSchemaRepo{schema: schema}, nil, module.NewEmitter(nil), nil, varRepo, deny, nil)
 }
@@ -79,7 +77,7 @@ func policyTestCases() []policyTestCase {
 			name:    "ui-exposed secret reference",
 			config:  `{"secrets": "_Var(sec_var)"}`,
 			wantErr: true,
-			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
+			wantDetails: map[string]string{ //nolint:gosec
 				"secrets": "UI-exposed field must not reference a variable of type SECRET: sec_var",
 			},
 		},
@@ -87,7 +85,7 @@ func policyTestCases() []policyTestCase {
 			name:    "ui-exposed multiple secret references",
 			config:  `{"secrets": "_Var(sec_var) _Var(sec_var2)"}`,
 			wantErr: true,
-			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
+			wantDetails: map[string]string{ //nolint:gosec
 				"secrets": "UI-exposed field must not reference variables of type SECRET: sec_var, sec_var2",
 			},
 		},
@@ -95,7 +93,7 @@ func policyTestCases() []policyTestCase {
 			name:    "ui-exposed composite secret reference is rejected",
 			config:  `{"secrets": "{\"a\": \"_Var(sec_var)\"}"}`,
 			wantErr: true,
-			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
+			wantDetails: map[string]string{ //nolint:gosec
 				"secrets": "UI-exposed field must not reference a variable of type SECRET: sec_var",
 			},
 		},
@@ -103,7 +101,7 @@ func policyTestCases() []policyTestCase {
 			name:    "sensitive literal without any references",
 			config:  `{"token": "plain-pass"}`,
 			wantErr: true,
-			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
+			wantDetails: map[string]string{ //nolint:gosec
 				"token": "plain value in sensitive field",
 			},
 		},
@@ -111,7 +109,7 @@ func policyTestCases() []policyTestCase {
 			name:    "sensitive non-secret reference",
 			config:  `{"token": "_Var(txt_var)"}`,
 			wantErr: true,
-			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
+			wantDetails: map[string]string{ //nolint:gosec
 				"token": "sensitive field must reference only variables of type SECRET: variable txt_var has type TEXT",
 			},
 		},
@@ -135,7 +133,7 @@ func policyTestCases() []policyTestCase {
 			name:    "sensitive mixed value",
 			config:  `{"token": "prefix _Var(sec_var)"}`,
 			wantErr: true,
-			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
+			wantDetails: map[string]string{ //nolint:gosec
 				"token": "plain value in sensitive field",
 			},
 		},
@@ -155,7 +153,7 @@ func policyTestCases() []policyTestCase {
 			name:    "both violations at once",
 			config:  `{"secrets": "_Var(sec_var)", "token": "plain-pass"}`,
 			wantErr: true,
-			wantDetails: map[string]string{ //nolint:gosec // test fixture, not credentials
+			wantDetails: map[string]string{ //nolint:gosec
 				"secrets": "UI-exposed field must not reference a variable of type SECRET: sec_var",
 				"token":   "plain value in sensitive field",
 			},
