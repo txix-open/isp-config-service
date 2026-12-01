@@ -69,16 +69,16 @@ type SubscriptionService interface {
 }
 
 type Service struct {
-	moduleRepo          Repo
-	backendService      BackendService
-	configRepo          ConfigRepo
-	configSchemaRepo    ConfigSchemaRepo
-	subscriptionService SubscriptionService
-	emitter             Emitter
-	variableService     VariableService
-	variableRepo        VariableRepo
-	configWriteDeny     bool
-	logger              log.Logger
+	moduleRepo                         Repo
+	backendService                     BackendService
+	configRepo                         ConfigRepo
+	configSchemaRepo                   ConfigSchemaRepo
+	subscriptionService                SubscriptionService
+	emitter                            Emitter
+	variableService                    VariableService
+	variableRepo                       VariableRepo
+	enableSensitiveFieldConfigChecking bool
+	logger                             log.Logger
 }
 
 func NewService(
@@ -90,20 +90,20 @@ func NewService(
 	emitter Emitter,
 	variableService VariableService,
 	variableRepo VariableRepo,
-	configWriteDeny bool,
+	enableSensitiveFieldConfigChecking bool,
 	logger log.Logger,
 ) Service {
 	return Service{
-		moduleRepo:          moduleRepo,
-		backendService:      backendService,
-		configRepo:          configRepo,
-		configSchemaRepo:    configSchemaRepo,
-		subscriptionService: subscriptionService,
-		emitter:             emitter,
-		variableService:     variableService,
-		variableRepo:        variableRepo,
-		configWriteDeny:     configWriteDeny,
-		logger:              logger,
+		moduleRepo:                         moduleRepo,
+		backendService:                     backendService,
+		configRepo:                         configRepo,
+		configSchemaRepo:                   configSchemaRepo,
+		subscriptionService:                subscriptionService,
+		emitter:                            emitter,
+		variableService:                    variableService,
+		variableRepo:                       variableRepo,
+		enableSensitiveFieldConfigChecking: enableSensitiveFieldConfigChecking,
+		logger:                             logger,
 	}
 }
 
@@ -265,7 +265,7 @@ func idByKey(key string) string {
 }
 
 func (s Service) FilterSecretParams(ctx context.Context, config json.RawMessage, moduleId string) error {
-	if !s.configWriteDeny {
+	if !s.enableSensitiveFieldConfigChecking {
 		return nil
 	}
 

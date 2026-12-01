@@ -9,7 +9,7 @@ grpcInnerAddress:
   port: 9002
 moduleName: isp-config-service
 
-configWriteDeny: true
+enableSensitiveFieldConfigChecking: false
 
 infraServerPort: 9006
 

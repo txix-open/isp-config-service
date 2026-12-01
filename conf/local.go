@@ -8,14 +8,15 @@ import (
 )
 
 type Local struct {
-	ConfigServiceAddress     bootstrap.ConfigServiceAddr
-	MaintenanceMode          bool
-	Credentials              []auth.Credential
-	KeepConfigVersions       int
-	InternalClientCredential string `validate:"required"`
-	Rqlite                   Rqlite
-	Backup                   rqlite.Backup
-	ConfigWriteDeny          bool
+	ConfigServiceAddress               bootstrap.ConfigServiceAddr
+	MaintenanceMode                    bool
+	Credentials                        []auth.Credential
+	KeepConfigVersions                 int
+	InternalClientCredential           string `validate:"required"`
+	Rqlite                             Rqlite
+	Backup                             rqlite.Backup
+	EnableSensitiveFieldConfigChecking bool
+	ConfigWriteDeny                    bool
 }
 
 type Rqlite struct {
